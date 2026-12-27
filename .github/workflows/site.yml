@@ -6,6 +6,7 @@
 # A run by hand publishes only with `publish`, without it the site is an artifact of the run.
 # Publishing needs Settings → Pages → Build and deployment → Source: "GitHub Actions".
 # A build that fails a check publishes nothing: the site keeps its last version and the next day tries again.
+# The game can change any file of the job it runs in, so the site goes on only through the job `clean`.
 name: Site
 
 on:
@@ -146,6 +147,29 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
+          name: built
+          path: dist
+          retention-days: 1 # `site` is the one to use
+
+  clean:
+    name: Let only data through
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: built
+          path: built
+      - run: python3 tools/clean_site.py built dist
+      # If the build has already made an artifact with one of these names, the upload fails and nothing is published
+      - uses: actions/upload-artifact@v7
+        with:
           name: site
           path: dist
       - if: github.event_name == 'schedule' || inputs.publish
@@ -155,7 +179,7 @@ jobs:
 
   test:
     name: Check
-    needs: build
+    needs: clean
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -209,7 +233,7 @@ jobs:
   deploy:
     name: Deploy
     if: github.event_name == 'schedule' || inputs.publish
-    needs: [build, test]
+    needs: [clean, test]
     runs-on: ubuntu-latest
     # Only this job can publish. It runs no code of the repository.
     permissions:
