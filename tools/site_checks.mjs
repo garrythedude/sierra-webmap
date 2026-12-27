@@ -40,14 +40,6 @@ export default {
     check('every map is in the list', await p.js("return index.length > 1 && document.querySelectorAll('#maplist button').length === index.length"));
     const odd = await p.js("return index.filter(m => m.id !== 'sierra' && !m.type.startsWith('/datum/map_template/ruin/away_site/')).map(m => m.id).join()"); check('no ruins', !odd, odd); await p.shot('maps'); await p.close();
   },
-  async 'chances of the away sites'({ open, check }) {
-    const p = await loaded(open, ''), rows = () => p.js("return [...document.querySelectorAll('#maplist h3 ~ h3 ~ button')].map(b => b.querySelector('small')?.textContent || '')"), hint = () => p.js("return document.getElementById('chance').textContent");
-    check('every away site can come up', await p.js("return index.every(m => m.id === 'sierra' ? !m.chance : m.chance.length === 11 && m.chance.every(v => v >= 0 && v <= 100) && Math.max(...m.chance) > 0)")); check('the ship has no chance', await hint() === '');
-    await p.click('#current'); const usual = await rows(); check('every row tells a chance', usual.length > 5 && usual.every(v => /^(<1|\d+)%$/.test(v)), usual.join()); await p.shot('chances');
-    await p.click('#often'); const sorted = (await rows()).map(v => v[0] === '<' ? 0.5 : parseInt(v)); check('the most likely go first', sorted.every((v, i) => !i || v <= sorted[i - 1]), sorted.join());
-    await p.js("document.getElementById('online').focus()"); for (let i = 0; i < 4; i++) await p.key('ArrowLeft'); const empty = await rows(); check('without players some never come up', await p.js("return document.getElementById('players').textContent") === '0' && empty.includes('0%'), empty.join()); await p.shot('chances_empty');
-    await p.js("document.querySelector('#maplist h3 ~ h3 ~ button').click()"); await p.until('level && map', 'an away site'); await p.idle(); check('the open site tells its chance', /^Comes up in \d+% of rounds with 0 players$/.test(await hint()), await hint()); await p.shot('chances_open'); await p.close();
-  },
   async 'opened as a file'({ open, check }) {
     const p = await loaded(open, '', { file: true }); check('it is a file', await p.js("return location.protocol === 'file:'")); check('space and the walker are there', await p.until('glx.skyTex && walker', 'space'));
     await p.click('#levels button:nth-child(1)'); await p.idle(); check('the address follows the deck', await p.js("return location.hash === '#sierra/1'")); await p.close();
@@ -106,7 +98,7 @@ export default {
   async 'a reload brings back the usual look'({ open, check }) {
     const look = p => p.js(`const { map, level, x, y, zoom, light, lamps, dim, zones, anim, modes } = state; return JSON.stringify({ map, level, x, y, zoom, light, lamps, dim, zones, anim, modes, inputs: [...document.querySelectorAll('#panel input')].map(e => /checkbox|radio/.test(e.type) ? e.checked : e.value) })`);
     const p = await open('#sierra/3'); await p.until("typeof map !== 'undefined' && map && atlas", 'the map'); await p.idle(); const usual = await look(p);
-    await p.click('#current'); await p.click('#often'); await p.js("document.getElementById('online').focus()"); await p.key('ArrowRight'); await p.click('#current'); for (const b of ['#lamps', '#light', '#anim', '#zones', '[data-all="2"]', '#dim']) await p.click(b); await p.click('#search'); await p.type('sleeper'); await p.click('#results button'); await p.idle();
+    for (const b of ['#lamps', '#light', '#anim', '#zones', '[data-all="2"]', '#dim']) await p.click(b); await p.click('#search'); await p.type('sleeper'); await p.click('#results button'); await p.idle();
     const now = JSON.parse(await look(p)), was = JSON.parse(usual), same = ['x', 'y', 'zoom', 'light', 'lamps', 'dim', 'zones', 'anim', 'modes', 'inputs'].filter(k => JSON.stringify(now[k]) === JSON.stringify(was[k])); check('everything is changed', !same.length, same.join());
     await p.click('#levels button:nth-child(3)'); await p.idle(); const hash = await p.js('return location.hash'); check('the address has only the map and the deck', hash === '#sierra/3', hash);
     await reload(p); const after = await look(p); check('the same deck with the usual look', after === usual, `${after} ${usual}`); await p.close();

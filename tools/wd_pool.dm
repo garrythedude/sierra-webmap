@@ -3,7 +3,7 @@
 // There is no list of the rotation in the game: every round /datum/map/proc/build_away_sites() picks sites by budget, cost,
 // weight, flags, bans, players online and the blacklist in config, and mods change it. So these rules are not repeated here:
 // awaycheck_rehearse() runs that very proc many times with the loading of maps switched off and writes down what comes up.
-// The site shows it as the chance of a map. update.py lets the proc into a unit test build. build.py reads the AWAYCHECK lines of the log.
+// update.py lets the proc into a unit test build. build.py reads the AWAYCHECK lines of the log.
 #define AWAYCHECK_RUN (text2num(world.params["run"]) || 0)
 #define AWAYCHECK_ROUNDS 1000   // for every number of players
 #define AWAYCHECK_ONLINE 100    // rounds are played with 0 to this many players: some sites need a crew of their own
@@ -25,7 +25,6 @@ var/global/list/awaycheck_drops             // site = in how many rounds it came
 /datum/map/sierra/proc/awaycheck_rehearse()
 	var/started = world.timeofday
 	var/usual = min_offmap_players
-	var/list/drops = list()
 	rand_seed(1)    // every server must get the same list, they load slices of it
 	for(var/online = 0 to AWAYCHECK_ONLINE step AWAYCHECK_STEP)
 		awaycheck_drops = list()
@@ -34,7 +33,6 @@ var/global/list/awaycheck_drops             // site = in how many rounds it came
 			build_away_sites()
 		for(var/name in SSmapping.away_sites_templates)
 			var/A = SSmapping.away_sites_templates[name]
-			LAZYADD(drops[A], awaycheck_drops[A] || 0)
 			if(awaycheck_drops[A])
 				awaycheck_pool |= A
 		loaded_away_site_ids = list()
@@ -45,7 +43,7 @@ var/global/list/awaycheck_drops             // site = in how many rounds it came
 		CRASH("the rehearsal has loaded a map")
 	for(var/name in SSmapping.away_sites_templates)
 		var/datum/map_template/ruin/away_site/A = SSmapping.away_sites_templates[name]
-		log_unit_test("AWAYCHECK POOL AWAY [(A in awaycheck_pool) ? "POOL" : "MANUAL"] '[A.name]' ([A.type]) rounds=[jointext(drops[A], ",")] cost=[A.spawn_cost] players=[A.player_cost] weight=[A.spawn_weight] files: [awaycheck_paths(A)]")
+		log_unit_test("AWAYCHECK POOL AWAY [(A in awaycheck_pool) ? "POOL" : "MANUAL"] '[A.name]' ([A.type]) cost=[A.spawn_cost] players=[A.player_cost] weight=[A.spawn_weight] files: [awaycheck_paths(A)]")
 	log_unit_test("AWAYCHECK POOL DONE [length(awaycheck_pool)] of [length(SSmapping.away_sites_templates)] in [AWAYCHECK_ROUNDS] rounds for every [AWAYCHECK_STEP] players, budget [away_site_budget], took [(world.timeofday - started) / 10] s")
 
 /proc/awaycheck_load(datum/map_template/MT)

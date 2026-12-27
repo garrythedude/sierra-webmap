@@ -577,16 +577,14 @@ LOADED = re.compile(r"AWAYCHECK BEGIN AWAY '(.*?)' \((\S+?)\) tallness=(\d+) siz
 
 
 def rotation(root, runs):
-    """{type: chances} of the away sites that a round can pick, as the newest server run tells it (see wd_pool.dm).
-    The chances are percents for 0, 10, 20... players."""
+    """Types of the away sites that a round can pick, as the newest server run tells it (see wd_pool.dm)"""
     log = max((f'{root}dump/{run}/log.txt' for run in runs), key=os.path.getmtime)
     with open(log, encoding='utf-8', errors='replace') as f:
         text = f.read()
-    rounds = re.search(r'AWAYCHECK POOL DONE .* in (\d+) rounds', text)
-    found = re.findall(r"AWAYCHECK POOL AWAY POOL '.*?' \((\S+)\) rounds=(\S+)", text)
-    if not found or not rounds:
+    found = set(re.findall(r"AWAYCHECK POOL AWAY POOL '.*?' \((\S+)\)", text))
+    if not found:
         sys.exit(f'no away site came up in the rounds that the game played, see AWAYCHECK in {log}')
-    return {typ: [round(int(n) / int(rounds[1]) * 100, 1) for n in counts.split(',')] for typ, counts in found}
+    return found
 
 
 def main(root, site, runs):
@@ -631,7 +629,7 @@ def main(root, site, runs):
             for i, l in enumerate(levels):
                 l['name'] = 'Level %d' % (len(levels) - i)
             if levels:
-                save(slug(typ.split('/')[-1]), name, 'away', levels, b, file=files, type=typ, chance=pool[typ])
+                save(slug(typ.split('/')[-1]), name, 'away', levels, b, file=files, type=typ)
     with open(os.path.join(root, 'where.json'), 'w') as f:      # server coordinates of every level, for client_compare
         json.dump(where, f)
     im, rects = atlas.pack()
@@ -655,7 +653,7 @@ def main(root, site, runs):
     print('missing icons', atlas.missing.most_common(10))
     print('notes', dict(notes))
     print('duplicate ids', [k for k, v in collections.Counter(i['id'] for i in index).items() if v > 1])
-    lost = sorted(set(pool) - {i.get('type') for i in index})
+    lost = sorted(pool - {i.get('type') for i in index})
     if lost:
         print(('::warning::' if os.environ.get('GITHUB_ACTIONS') else '') + 'in the rotation but not on the site: ' + ', '.join(lost))
 

@@ -225,27 +225,21 @@ function buildPanel() {
   $('toggle').onclick = () => { const c = document.body.classList.toggle('closed'); $('toggle').setAttribute('aria-expanded', !c); redraw(); };
   if (innerWidth >= 700) $('toggle').click();     // on a phone the menu would cover the map
   $('current').onclick = () => { const h = $('maps').hidden = !$('maps').hidden; $('current').setAttribute('aria-expanded', !h); if (!h) { $('filter').value = ''; fillMaps(); $('filter').focus(); } };
-  $('filter').oninput = $('online').oninput = $('often').onchange = fillMaps;
+  $('filter').oninput = fillMaps;
   $('search').oninput = fillSearch;
   $('search').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('results').querySelector('button')?.click(); } };
   $('walk').onclick = () => walking ? stopWalk() : startWalk();
   $('climbup').onclick = () => climb(true); $('climbdown').onclick = () => climb(false);
 }
-/** How often a round has the map, by the number of players: the game itself played these rounds, see wd_pool.dm. */
-const chanceOf = m => m.chance?.[$('online').value / 10];
-const percent = v => v > 0 && v < 1 ? '<1%' : Math.round(v) + '%';
 function fillMaps() {
   const q = $('filter').value.trim().toLowerCase(), list = $('maplist'); list.replaceChildren();
-  const here = info(), often = $('often').checked;
-  $('current').textContent = here ? here.name : ''; $('players').textContent = $('online').value;
-  $('chance').textContent = here?.chance ? `Comes up in ${percent(chanceOf(here))} of rounds with ${$('online').value} players` : '';
+  const here = info(); $('current').textContent = here ? here.name : '';
   for (const [g, title] of GROUPS) {
-    const hits = index.filter(m => m.group === g && (m.name + ' ' + m.file).toLowerCase().includes(q)).sort((a, b) => often && chanceOf(b) - chanceOf(a) || a.name.localeCompare(b.name));
+    const hits = index.filter(m => m.group === g && (m.name + ' ' + m.file).toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
     if (!hits.length) continue;
     list.append(el('h3', { textContent: title }));
     for (const m of hits) {
-      const b = el('button', { type: 'button', title: m.file, onclick: () => { $('maps').hidden = true; $('current').setAttribute('aria-expanded', false); openMap(m.id); $('current').focus(); } }, el('span', { textContent: m.name }));
-      if (m.chance) { b.append(el('small', { textContent: percent(chanceOf(m)) })); b.classList.toggle('never', !chanceOf(m)); }
+      const b = el('button', { type: 'button', textContent: m.name, title: m.file, onclick: () => { $('maps').hidden = true; $('current').setAttribute('aria-expanded', false); openMap(m.id); $('current').focus(); } });
       b.setAttribute('aria-current', m === here); list.append(b);
     }
   }

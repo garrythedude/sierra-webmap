@@ -24,13 +24,7 @@ body.closed #toggle{background:var(--panel)}
 #filter{width:100%;background:none;border:0;border-bottom:1px solid var(--line);padding:7px 9px}
 #maplist{max-height:46vh;overflow-y:auto;padding:4px}
 #maplist h3{font-size:12px;font-weight:600;color:var(--soft);margin:8px 6px 3px}
-#maplist button{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;border-color:transparent;padding:4px 6px}
-#maplist small{color:var(--soft);font-variant-numeric:tabular-nums}
-#maplist .never:not([aria-current=true]){color:var(--soft)}
-#odds{padding:8px 9px;border-bottom:1px solid var(--line)}
-#online{display:block;width:100%;margin:6px 0 8px;accent-color:var(--accent);cursor:pointer}
-#chance{margin-top:6px}
-#chance:empty{display:none}
+#maplist button{display:block;width:100%;text-align:left;border-color:transparent;padding:4px 6px}
 #maplist button[aria-current=true]{color:var(--accent)}
 #maplist p{margin:6px;color:var(--soft)}
 #levels{display:flex;flex-direction:column;gap:4px;margin-top:8px}

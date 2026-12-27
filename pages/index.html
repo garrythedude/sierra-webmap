@@ -22,14 +22,8 @@
     <button id="current" type="button" aria-expanded="false" aria-controls="maps"></button>
     <div id="maps" hidden>
       <input id="filter" type="search" placeholder="Map name" autocomplete="off">
-      <div id="odds">
-        <label for="online">Chance in a round with <output id="players" for="online"></output> players</label>
-        <input id="online" type="range" min="0" max="100" step="10" value="40" autocomplete="off">
-        <label class="check"><input type="checkbox" id="often" autocomplete="off"> Most likely first</label>
-      </div>
       <div id="maplist"></div>
     </div>
-    <p id="chance" class="hint"></p>
     <div id="levels" role="group" aria-label="Deck"></div>
     <button id="walk" type="button" aria-pressed="false">Walk around</button>
     <p id="walkhelp" class="hint">Move with the arrow keys or WASD. With a mouse or a finger, press and hold the side to go to. Esc stops the walk.</p>
