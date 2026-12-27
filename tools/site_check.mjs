@@ -1,6 +1,6 @@
 // Drives the site in a headless Edge like a user does: mouse, keyboard and a phone. No packages needed.
 // usage: node site_check.mjs <site folder> <folder for pictures> [name of one check, or a part of them]
-// The parts 1/4, 2/4, 3/4 and 4/4 can run side by side. They leave out the first check: it takes as long as a part.
+// Parts like 1/5, 2/5… can run side by side. They leave out the first check: it takes as long as a part.
 // BROWSER_BIN is the path of another browser, BROWSER_ARGS its extra arguments (--use-angle=swiftshader: no video card).
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -54,7 +54,7 @@ async function open(hash = '', { width = 1280, height = 800, phone = false, file
   const page = {
     errors, go,
     async js(code) { const r = await go('Runtime.evaluate', { expression: `(async()=>{${code}})()`, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; },
-    async until(code, what, ms = 20000) { const end = Date.now() + ms; while (Date.now() < end) { if (await page.js(`try { return !!(${code}) } catch { return false }`)) return true; await wait(50); } check('wait for ' + (what || code), false, JSON.stringify(errors)); return false; },
+    async until(code, what, ms = 60000) { const end = Date.now() + ms; while (Date.now() < end) { if (await page.js(`try { return !!(${code}) } catch { return false }`)) return true; await wait(50); } check('wait for ' + (what || code), false, JSON.stringify(errors)); return false; },
     idle: () => page.until("canvas.dataset.idle && !document.getElementById('message').textContent", 'the map to be drawn'),
     async at(selector) { return page.js(`const e=document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({block:'nearest'}); const r=e.getBoundingClientRect(); return [r.x+r.width/2, r.y+r.height/2]`); },
     async mouse(type, x, y, more = {}) { await go('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, ...more }); },

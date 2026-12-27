@@ -4,8 +4,9 @@ import { join } from 'node:path';
 
 const place = 'return [walking.x, walking.y, state.level]', stop = 'return found && found.stops[found.at]';     // the place of the walker, the place where the search went: [level, x, y]
 /** `at`: what to put in the middle of the view, [x, y, zoom]. */
-const loaded = async (open, hash, { at, ...options } = {}) => {
-  const p = await open(hash, options); await p.until("typeof map !== 'undefined' && map && atlas", 'the map');
+const loaded = async (open, hash, { at, ...options } = {}) => drawn(await open(hash, options), at);
+const drawn = async (p, at) => {
+  await p.until("typeof map !== 'undefined' && map && atlas", 'the map');
   if (at) await p.js(`Object.assign(state, { x: (${at[0]} - level.box[0]) * TILE, y: (${at[1]} - level.box[1]) * TILE, zoom: ${at[2]} }); redraw()`); await p.idle(); return p;
 };
 /** Finds tiles for walking checks: `test` gets (level index, x, y, bits of walk_bits() in build.py). */
@@ -69,9 +70,10 @@ export default {
     await p.click('#toggle'); check('the button closes it', await shown() === 'false false'); check('and stays in its place', await place() === at); await p.shot('menu_closed'); await p.js("document.getElementById('toggle').focus()"); await p.key('Enter'); check('the keyboard opens it', await shown() === 'true true'); await p.close();
   },
   async 'speed'({ open, check }) {
-    const p = await loaded(open, '#sierra/2', { at: [90, 108, 0.4], width: 1920, height: 1080 });
+    const p = await open('#sierra/2', { width: 1920, height: 1080 }); await p.until('gl', 'WebGL');
     const card = await p.js("return gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL || gl.RENDERER)"); console.log('  ' + card);
-    if (/swiftshader|llvmpipe/i.test(card)) return p.close();     // says nothing without a video card
+    if (/swiftshader|llvmpipe/i.test(card)) return p.close();     // says nothing without a video card, and drawing this view takes half a minute
+    await drawn(p, [90, 108, 0.4]);
     const [first, drag, anim] = await p.js(`
       const px = new Uint8Array(4), sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px), raf = () => new Promise(r => requestAnimationFrame(r)), mid = a => a.sort((p, q) => p - q)[a.length >> 1];
       const animated = state.anim; state.anim = false; version++; let t = performance.now(); do { draw(); sync(); } while (!canvas.dataset.idle); const first = performance.now() - t;
