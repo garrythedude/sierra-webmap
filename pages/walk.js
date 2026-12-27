@@ -20,14 +20,20 @@ function setWalker(data) {
   walker.sprites = walker.looks.map((_, i) => { const b = { list: [i * 6], anims: [] }; gather(b, walker, l, { light: true, dim: false, modes: [] }); return b; });
 }
 
+const inSpace = (l, x, y) => map.text[l.area.get(y * 1000 + x)]?.trim() === 'Space';
+/** The tile nearest to (cx, cy) where the walker can stand. */
+function standNear(l, cx, cy, indoors) {
+  let best = null, far = Infinity;
+  for (const key of l.area.keys()) {
+    const x = key % 1000, y = (key - x) / 1000, d = Math.hypot(x - cx, y - cy);
+    if (d < far && canStand(l, x, y) && !(indoors && inSpace(l, x, y))) { far = d; best = [x, y]; }
+  }
+  return best;
+}
 function startWalk() {
   if (!level || !atlas) return;
   const cx = Math.round((state.x + panelWidth() / 2 / state.zoom) / TILE + level.box[0] - .5), cy = Math.round(state.y / TILE + level.box[1] - .5);
-  let best = null, far = Infinity;
-  for (const key of level.area.keys()) {
-    const x = key % 1000, y = (key - x) / 1000, d = Math.hypot(x - cx, y - cy);
-    if (d < far && canStand(level, x, y)) { far = d; best = [x, y]; }
-  }
+  const best = standNear(level, cx, cy);
   if (!best) return message('There is nowhere to stand here.');
   walking = { x: best[0], y: best[1], from: best, t0: -1e9, dir: 2, held: [], sight: null };
   document.body.classList.add('walking'); $('walk').textContent = 'Stop walking'; $('walk').setAttribute('aria-pressed', true);

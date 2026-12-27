@@ -197,6 +197,16 @@ export default {
     await p.js('moveTo(2, walking.x, walking.y, false)'); check('the address follows the walker', await p.js("return location.hash === '#sierra/3'"));
     await p.key('Escape'); check('Esc ends the walk', await p.js('return !walking')); await p.close();
   },
+  async 'change the deck and the map in the walk'({ open, check }) {
+    const p = await loaded(open, '#sierra/4', { at: [80, 98, 1] }), press = async n => { await p.click(`#levels button:nth-child(${n})`); await p.idle(); };
+    // the picture on the screen and the one made anew
+    const same = () => p.js(`const look = () => { draw(); const b = new Uint8Array(600 * 600 * 4); gl.readPixels(500, 100, 600, 600, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; }, a = look(); version++; const b = look(); return a.every((v, i) => v === b[i]) && new Set(a).size > 20`);
+    await p.js('state.anim = false'); await p.click('#walk'); await p.until('walking', 'walking'); await putAt(p, 3, 80, 98); await p.idle();
+    await press(2); check('the walker goes to the deck and not into the locker there', (await p.js(place)).join() === '79,98,1', await p.js(place)); check('and sees it at once', await same()); await p.shot('walk_deck');
+    for (const n of [1, 3, 4, 2]) { await press(n); check(`deck ${n}: the walker stands and sees it at once`, await p.js(`return state.level === ${n - 1} && canStand(level, walking.x, walking.y)`) && await same(), await p.js(place)); }
+    const out = await p.js(`const out = []; map.levels.forEach((o, i) => map.levels.forEach((l, j) => { for (const k of o.area.keys()) { const x = k % 1000, y = (k - x) / 1000; if (i === j || (x + y) % 29 || !canStand(o, x, y) || inSpace(o, x, y)) continue; moveTo(i, x, y, false); switchLevel(j); if (inSpace(level, walking.x, walking.y)) out.push([x, y, i, j]); } })); return out`); check('from a room to a room', !out.length, out.slice(0, 5).join(' '));
+    await p.js("openMap('verne')"); await p.until("level && state.map === 'verne'", 'another map'); await p.idle(); check('another map ends the walk', await p.js("return !walking && !document.body.classList.contains('walking')")); await p.close();
+  },
   async 'walk between decks'({ open, check, site }) {
     const index = JSON.parse(readFileSync(join(site, 'maps.js'), 'utf8').slice(13, -3));
     for (const m of index.filter(m => m.id === 'sierra' || (m.levels.length > 1 && ['farfleet', 'hand', 'verne'].includes(m.id)))) {

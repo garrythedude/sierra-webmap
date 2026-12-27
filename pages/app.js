@@ -148,7 +148,7 @@ function placeMarks() {
 const info = id => index.find(m => m.id === (id || state.map));
 function message(text) { $('message').textContent = text; }
 function openMap(id, i = info(id).start) {
-  state.map = id; map = level = null; hover = found = null; stopWalk(); redraw(); message('Loading the map…'); fillMaps(); fillLevels(); fillSearch(); showPlace();
+  stopWalk(); state.map = id; map = level = null; hover = found = null; redraw(); message('Loading the map…'); fillMaps(); fillLevels(); fillSearch(); showPlace();
   const show = () => {
     if (state.map !== id) return;
     map = maps.get(id); openLevel(i, true); fillSearch(); ready();
@@ -169,8 +169,14 @@ function openLevel(i, fit) {
   }
   fillLevels(); showPlace(); showAddress(); redraw();
 }
-/** Keeps the same place in view when the deck changes: decks may have different borders. */
+/** Keeps the same place in view when the deck changes: decks may have different borders.
+ *  The walker goes to the nearest tile to stand on, and from a room to a room: decks have different shapes too. */
 function switchLevel(i) {
+  if (walking) {
+    const l = map.levels[i], { x, y } = walking, spot = standNear(l, x, y, !inSpace(level, x, y)) || standNear(l, x, y);
+    if (spot) { moveTo(i, ...spot, false); return redraw(); }
+    stopWalk();
+  }
   const old = level.box; openLevel(i, false);
   state.x += (old[0] - level.box[0]) * TILE; state.y += (old[1] - level.box[1]) * TILE; redraw();
 }
