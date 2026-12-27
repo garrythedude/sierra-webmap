@@ -9,6 +9,9 @@ const drawn = async (p, at) => {
   await p.until("typeof map !== 'undefined' && map && atlas", 'the map');
   if (at) await p.js(`Object.assign(state, { x: (${at[0]} - level.box[0]) * TILE, y: (${at[1]} - level.box[1]) * TILE, zoom: ${at[2]} }); redraw()`); await p.idle(); return p;
 };
+const reload = async p => { await p.js('window.old = true'); await p.go('Page.reload'); await p.until("!window.old && typeof map !== 'undefined' && map && atlas", 'the map'); await p.idle(); };
+/** GitHub has no video card and may draw less than a frame per second, so a walk is held until its first step and not for a fixed time. */
+const stepped = (p, [x, y]) => p.until(`walking.x !== ${x} || walking.y !== ${y}`, 'a step');
 /** Finds tiles for walking checks: `test` gets (level index, x, y, bits of walk_bits() in build.py). */
 const tiles = (p, test) => p.js(`const out = []; map.levels.forEach((l, i) => { for (const key of l.area.keys()) { const x = key % 1000, y = (key - x) / 1000, w = walkAt(l, x, y); if ((${test})(i, x, y, w)) out.push([i, x, y]); } }); return out;`);
 const putAt = (p, i, x, y) => p.js(`if (!walking) startWalk(); moveTo(${i}, ${x}, ${y}, false); redraw();`);
@@ -101,10 +104,9 @@ export default {
     check('the line is half a pixel wide', wide[1] > 100 && wide[1] > 20 * (wide[2] || 0), JSON.stringify(wide)); await p.click('[data-all="1"]'); check('and it is gone in the look of the game', await sum() === game);
     await p.click('#light'); check('the light turns off', await sum() !== game); await p.click('#light'); check('and on again', await sum() === game); await p.close();
   },
-  async 'a reload brings back the usual look'({ open, check, wait }) {
+  async 'a reload brings back the usual look'({ open, check }) {
     // everything that a visitor can change and what the page shows about it
     const look = p => p.js(`const { map, level, x, y, zoom, light, lamps, dim, zones, anim, modes } = state; return JSON.stringify({ map, level, x, y, zoom, light, lamps, dim, zones, anim, modes, inputs: [...document.querySelectorAll('#panel input')].map(e => /checkbox|radio/.test(e.type) ? e.checked : e.value) })`);
-    const reload = async p => { await p.js('window.old = true'); await p.go('Page.reload'); await wait(300); await p.until("!window.old && typeof map !== 'undefined' && map && atlas", 'the map'); await p.idle(); };
     const p = await open('#sierra/3'); await p.until("typeof map !== 'undefined' && map && atlas", 'the map'); await p.idle(); const usual = await look(p);
     await p.click('#current'); await p.click('#often'); await p.js("document.getElementById('online').focus()"); await p.key('ArrowRight'); await p.click('#current'); for (const b of ['#lamps', '#light', '#anim', '#zones', '[data-all="2"]', '#dim']) await p.click(b); await p.click('#search'); await p.type('sleeper'); await p.click('#results button'); await p.idle();
     const now = JSON.parse(await look(p)), was = JSON.parse(usual), same = ['x', 'y', 'zoom', 'light', 'lamps', 'dim', 'zones', 'anim', 'modes', 'inputs'].filter(k => JSON.stringify(now[k]) === JSON.stringify(was[k])); check('everything is changed', !same.length, same.join());
@@ -163,10 +165,10 @@ export default {
   },
   async 'animations move and stop'({ open, check, wait }) {
     const p = await loaded(open, '#sierra/2', { at: [90, 108, 1] });
-    const n = await p.js('let n = 0; const f = drawChunk; drawChunk = (...a) => { n++; f(...a); }; await new Promise(r => setTimeout(r, 1500)); return n'); check('animated chunks are drawn again', n > 5, n);
+    await p.js('window.again = 0; const f = drawChunk; drawChunk = (...a) => { again++; f(...a); }'); check('animated chunks are drawn again', await p.until('again > 5', 'animated chunks'));
     await p.js("document.getElementById('anim').scrollIntoView()"); await p.click('#anim'); await wait(200); await p.idle();
     const still = await p.js('let n = 0; const f = drawChunk; drawChunk = (...a) => { n++; f(...a); }; await new Promise(r => setTimeout(r, 800)); return n'); check('nothing moves with animation off', still === 0, still); await p.close();
-    const calm = await open(''); await calm.go('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }); await calm.go('Page.reload'); await wait(500); await calm.until('map && atlas', 'the map');
+    const calm = await open(''); await calm.go('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }); await reload(calm);
     check('less motion in the system turns animation off', await calm.js("return !state.anim && !document.getElementById('anim').checked")); await calm.close();
   },
   async 'search with the mouse and the keyboard'({ open, check }) {
@@ -182,7 +184,7 @@ export default {
   async 'walk with keys'({ open, check, wait }) {
     const p = await loaded(open, '#sierra/2', { at: [88, 104, 1] });
     await p.click('#walk'); await p.until('walking', 'walking'); await p.idle();
-    const a = await p.js(place); await p.key('d', 'KeyD', { hold: 900 }); await wait(300); const b = await p.js(place);
+    const a = await p.js(place); await p.key('d', 'KeyD', { hold: () => stepped(p, a) }); await p.idle(); const b = await p.js(place);
     check('the lit corridor is visible', await p.js('draw(); const b = new Uint8Array(200 * 200 * 4); gl.readPixels(700, 300, 200, 200, gl.RGBA, gl.UNSIGNED_BYTE, b); let n = 0; for (let i = 0; i < b.length; i += 4) n += b[i] + b[i + 1] + b[i + 2] > 60; return n > 4000'));
     check('steps to the right', b[0] > a[0] && b[1] === a[1], JSON.stringify([a, b])); await p.idle(); await p.shot('walk');
     // a wall stops the walker
@@ -214,12 +216,12 @@ export default {
       if (stairs.length + ladders.length) { const [i, x, y] = stairs[0] || ladders[0]; await putAt(p, i, x, y); await p.idle(); await p.shot('walk_' + m.id); } await p.close();
     }
   },
-  async 'phone'({ open, check, wait }) {
+  async 'phone'({ open, check }) {
     const p = await loaded(open, '#sierra/2', { at: [88, 104, 1], width: 390, height: 844, phone: true });
     check('the menu is closed at first', await p.js("return document.body.classList.contains('closed')")); await p.click('#toggle'); await p.click('#search'); await p.type('chapel'); await p.shot('phone_search');
     await p.click('#results button'); await p.idle(); check('a found place opens and the panel closes', await p.js("return !!found && document.body.classList.contains('closed')")); await p.shot('phone_found');
     await p.click('#toggle'); await p.click('#walk'); await p.until('walking', 'walking'); await putAt(p, 1, 88, 104); await p.idle(); const a = await p.js(place);
-    await p.go('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 330, y: 422 }] }); await wait(900); await p.go('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await wait(300);
+    await p.go('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 330, y: 422 }] }); await stepped(p, a); await p.go('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.idle();
     const b = await p.js(place); check('a finger leads the walker', b[0] !== a[0] || b[1] !== a[1], JSON.stringify([a, b])); await p.idle(); await p.shot('phone_walk');
     check('nothing is wider than the screen', await p.js('return document.documentElement.scrollWidth <= innerWidth')); await p.close();
   },
