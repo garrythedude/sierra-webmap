@@ -1,13 +1,14 @@
 'use strict';
 // Drawing of the map. The map is cut into chunks of 16x16 tiles (the walking view is one chunk of its own), every chunk
 // { ox, oy, n: its corner and side in tiles, list: its atoms } is drawn into its own texture the way the
-// client of the game does it: planes below the light, the light, light cones, lamps with bloom, lamp glare, things above.
+// client of the game does it: planes below the light, the light, light cones, lamps with bloom, things above.
 // The rules and the numbers come from code/__defines/_renderer.dm, mods/~_ss220/bloom_light and tools/client_tests.
+// Settings of a player: window 19x15, scaling Nearest Neighbor, exposure Medium, bloom Medium, no lamp glare.
 const TILE = 32, CHUNK = 16, SIZE = TILE * CHUNK, MARGIN = 4, CACHE = 220, SKY = 736;
-const CONE_PAD = 64, CONE_SCALE = 4, CONE_SIGMA = 20, LAMP_PAD = 16, LAMP_SIGMA = 3, LAMP_ALPHA = 100 / 255;
-const PLANE_SPACE = -97, PLANE_WARP = -3, PLANE_HEAT = -4, PLANE_LIGHT = 5, PLANE_CONES = 6, PLANE_LAMPS = 7, PLANE_GLARE = 8, PLANE_ABOVE = 9, PLANE_EMISSIVE = 700;
-const HIDE = 0, GAME = 1, ALL = 2, VIEW = 15, GLARE = 0.03;
-const PASSES = ['base', 'mask', 'cones', 'lamps', 'glare', 'above', 'over'];
+const CONE_PAD = 64, CONE_SCALE = 4, CONE_SIGMA = 20, CONE_ALPHA = 168 / 255, LAMP_PAD = 16, LAMP_SIGMA = 3, LAMP_ALPHA = 100 / 255;
+const PLANE_SPACE = -97, PLANE_WARP = -3, PLANE_HEAT = -4, PLANE_LIGHT = 5, PLANE_CONES = 6, PLANE_LAMPS = 7, PLANE_ABOVE = 9, PLANE_EMISSIVE = 700;
+const HIDE = 0, GAME = 1, ALL = 2, VIEW_W = 19, VIEW_H = 15;
+const PASSES = ['base', 'mask', 'cones', 'lamps', 'above', 'over'];
 const FLOATS = 14, LAYOUT = [[0, 2, 0], [1, 4, 8], [2, 4, 24], [3, 3, 40], [4, 1, 52]];
 
 const canvas = document.getElementById('view');
@@ -103,14 +104,13 @@ function setupGl() {
       in vec2 uv; uniform sampler2D tex, glow; uniform vec2 part; uniform float alpha; out vec4 o;
       void main(){ vec2 p = part.x + uv * part.y; vec4 t = texture(tex, p); vec3 g = texture(glow, p).rgb * alpha; o = vec4(max(t.rgb + g * (1.0 - t.a), g), 0); }`),
     part: program(QUAD, `
-      in vec2 uv; uniform sampler2D tex; uniform vec2 part; out vec4 o; void main(){ o = vec4(texture(tex, part.x + uv * part.y).rgb, 0); }`),
+      in vec2 uv; uniform sampler2D tex; uniform vec2 part; uniform float alpha; out vec4 o; void main(){ o = vec4(texture(tex, part.x + uv * part.y).rgb * alpha, 0); }`),
     screen: program(`
       uniform vec4 rect; out vec2 uv;
       void main(){ vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1); uv = c; gl_Position = vec4(mix(rect.xy, rect.zw, c), 0, 1); }`, `
       in vec2 uv; uniform sampler2D tex; uniform float size; out vec4 o;
-      void main(){ // keeps pixels square and even at any zoom above 1
-        vec2 p = uv * size, f = fwidth(p), k = fract(p);
-        if (f.x < 1.0) p = floor(p) + clamp(k / f * 0.5, 0.0, 0.5) + clamp((k - 1.0) / f * 0.5 + 0.5, 0.0, 0.5);
+      void main(){ // nearest neighbour above 1, smooth below
+        vec2 p = uv * size; if (fwidth(p).x < 1.0) p = floor(p) + 0.5;
         o = texture(tex, p / size);
       }`),
     sky: program(QUAD, `
@@ -125,14 +125,6 @@ function setupGl() {
         p = mod(p + edge, 4.0 * edge); p = mix(p, 4.0 * edge - p, step(2.0 * edge, p)) - edge;       // mirrored past its edge
         o = vec4(texture(tex, vec2(p.x, -p.y) / ${SKY}.0 + 0.5).rgb * l * power, 1);
       }`),
-    // filter(type = "radial_blur"): a Gaussian along the line to the middle of the view, its sigma grows with the distance
-    glare: program(QUAD, `
-      in vec2 uv; uniform sampler2D tex; uniform vec2 part; uniform float size; out vec4 o;
-      void main(){
-        vec2 p = part.x + uv * part.y - 0.5; vec4 s = vec4(0); float n = 0.0; int r = int(clamp(ceil(length(p) * size * 90.0), 4.0, 48.0));
-        for (int i = -r; i <= r; i++) { float t = float(i) * 3.0 / float(r), w = exp(-0.5 * t * t); s += w * texture(tex, 0.5 + p * (1.0 + t * ${GLARE})); n += w; }
-        o = s / n;
-      }`),
     // zones.js: a texel is the number of a zone in r and g and its colour in b. Every zone has its own line inside of its border.
     zones: program(QUAD, `
       uniform sampler2D zones; uniform vec3 colors[9]; uniform vec2 middle, camera, box; uniform float zoom, line; out vec4 o;
@@ -144,11 +136,11 @@ function setupGl() {
         float a = border ? 0.9 : 0.28; o = vec4(colors[int(z.b * 255.0 + 0.5)] * a, a);
       }`),
     sight: program(QUAD, `
-      in vec2 uv; uniform sampler2D sight; uniform vec2 corner; uniform float view; out vec4 o;
-      void main(){ o = vec4(0, 0, 0, texelFetch(sight, ivec2(floor(corner + uv * view)), 0).r > 0.0 ? 0 : 1); }`),
+      in vec2 uv; uniform sampler2D sight; uniform vec2 corner; out vec4 o;
+      void main(){ o = vec4(0, 0, 0, texelFetch(sight, ivec2(floor(corner + uv * ${VIEW_W}.0)), 0).r > 0.0 ? 0 : 1); }`),
     spriteVao: gl.createVertexArray(), emptyVao: gl.createVertexArray(), chunkFbo: gl.createFramebuffer(),
     helpers: new Map(),
-    glareTex: target((VIEW + 2 * MARGIN) * TILE, gl.NEAREST), skyTex: null, frames: null,
+    view: target(VIEW_W * TILE, gl.LINEAR), skyTex: null, frames: null,
   };
   gl.bindVertexArray(glx.spriteVao);
   for (const [i] of LAYOUT) { gl.enableVertexAttribArray(i); gl.vertexAttribDivisor(i, 1); }
@@ -191,7 +183,7 @@ function setFrames(time) {
   gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1024, atlas.height, gl.RGBA, gl.FLOAT, atlas.frames);
 }
 function setSky(img) {
-  glx.skyTex = texture(gl.LINEAR);
+  glx.skyTex = texture(gl.NEAREST);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
 }
 
@@ -223,7 +215,7 @@ function gather(b, m, l, opts) {
       else if (onTop) pass = 'over';
       else if (plane < PLANE_LIGHT) pass = 'base';
       else if (plane === PLANE_ABOVE) pass = 'above';
-      else if (opts.light) pass = plane === PLANE_CONES ? 'cones' : plane === PLANE_LAMPS ? 'lamps' : plane === PLANE_GLARE ? 'glare' : null;
+      else if (opts.light) pass = plane === PLANE_CONES ? 'cones' : plane === PLANE_LAMPS ? 'lamps' : null;
       if (pass) lists[pass].push({ x, y, prim, rank: m.rank[order], shade, blend: dusk && m.prims[prim * 7 + 6] < 2 ? 5 : shade ? 0 : pass === 'cones' ? 2 : m.prims[prim * 7 + 6] });
     }
   }
@@ -299,9 +291,8 @@ function drawChunk(b, m, l, opts) {
     gl.uniform4fv(glx.lighting.u.eye, opts.eye || [0, 0, 0, 0]);
     BLEND[4](); quad(); BLEND[2]();
     const part = (p, pad) => { const s = S + 2 * pad; gl.uniform2f(p.u.part, pad / s, S / s); quad(); };
-    if (has('cones')) { use(glx.part, { tex: cones[0].tex }); part(glx.part, CONE_PAD); }
+    if (has('cones')) { use(glx.part, { tex: cones[0].tex }); gl.uniform1f(glx.part.u.alpha, CONE_ALPHA); part(glx.part, CONE_PAD); }
     if (has('lamps')) { use(glx.lamps, { tex: lamp[0].tex, glow: lamp[2].tex }); gl.uniform1f(glx.lamps.u.alpha, LAMP_ALPHA); part(glx.lamps, LAMP_PAD); }
-    if (!opts.walk) drawRuns(b, 'glare', m, X, Y, S);     // without a player there is no middle of the view to blur it from
   }
   drawRuns(b, 'above', m, X, Y, S);
   if (opts.dim) { // multiply the colours by a constant, keep the alpha
@@ -319,7 +310,7 @@ function dropChunk(b) { gl.deleteTexture(b.tex); gl.deleteBuffer(b.buffer); b.te
 
 // ---------------------------------------------------------------- Screen
 /** Where the picture of space is for a player on this tile, see update_skybox(): over the whole level it moves by the part that does not fit the view. */
-const skyShift = (l, x, y) => [x + l.box[0] + l.ox, y + l.box[1] + l.oy].map(v => Math.round((v / 200 - .5) * (SKY - VIEW * TILE)));
+const skyShift = (l, x, y) => [[x + l.box[0] + l.ox, VIEW_W], [y + l.box[1] + l.oy, VIEW_H]].map(([v, view]) => Math.round((v / 200 - .5) * (SKY - view * TILE)));
 /** Space behind the map. It moves slower than the map, like in the game. `zoom` is the size of a tile, `camera` is the tile in the middle.
  *  `whole`: as the game shows it to a player, once and dimmed over the decks below. The view from afar repeats it without its black border
  *  and does not dim it around the ship, where the edges of the open space would show as boxes. */

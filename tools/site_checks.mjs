@@ -203,6 +203,16 @@ export default {
     check('Enter opens the first result, an area', await p.js("const [, x, y] = found.stops[found.at]; return /Bridge - Entrance/.test(map.text[level.area.get(y * 1000 + x)])"));
     await p.key('Tab'); check('Tab reaches the results', await p.js("return !!document.activeElement.closest('#results')")); await p.js("document.getElementById('search').value = 'qqqq'; fillSearch()"); check('no results are explained', await p.js("return document.getElementById('found').textContent.length > 0")); await p.idle(); check('and the mark goes away', await p.js("return document.getElementById('mark').hidden")); await p.close();
   },
+  async 'scaling and the size of the walking view'({ open, check }) {
+    const p = await loaded(open, '#sierra/2', { at: [75, 112, 1] });
+    // nearest neighbour makes no new colours
+    const read = "const colours = (x, y, w, h) => { const b = new Uint32Array(w * h); gl.readPixels(x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(b.buffer)); return new Set(b.map(v => v & 0xffffff)); }, extra = (a, b) => [...a].filter(v => !b.has(v)).length;";
+    const map = await p.js(read + "state.anim = false; drawSky = () => {}; const at = z => { state.zoom = z; redraw(); do draw(); while (!canvas.dataset.idle); return z === 1 ? colours(0, 0, canvas.width, canvas.height) : colours((canvas.width >> 1) - 200, (canvas.height >> 1) - 200, 400, 400); }, one = at(1); return [one.size, extra(at(1.6), one), extra(at(2.7), one)]");
+    check('the map is scaled by the nearest neighbour', map[0] > 500 && !map[1] && !map[2], map); await p.close();
+    const w = await loaded(open, '#sierra/2', { at: [90, 108, 1] }); await w.click('#walk'); await w.until('walking', 'walking'); await w.idle();
+    const [size, wide, high, more] = await w.js(read + "state.anim = false; draw(); const b = walking.box, W = Math.floor(b.tile * 19), H = Math.floor(b.tile * 15), shown = colours(Math.round(b.x - W / 2) + 2, Math.round(b.y - H / 2) + 2, W - 4, H - 4); gl.bindFramebuffer(gl.FRAMEBUFFER, glx.view.fbo); const own = colours(0, 0, 608, 480); gl.bindFramebuffer(gl.FRAMEBUFFER, null); const n = 2 * SIGHT + 1, seen = [...walking.sight.keys()].filter(i => walking.sight[i]); return [own.size, Math.max(...seen.map(i => Math.abs(i % n - SIGHT))), Math.max(...seen.map(i => Math.abs(Math.floor(i / n) - SIGHT))), extra(shown, own)]");
+    check('and so is the walk', size > 300 && !more, [size, more]); check('the walk shows more to the sides than up and down', wide === 10 && high <= 8, [wide, high]); await w.shot('walk_wide'); await w.close();
+  },
   async 'walk with keys'({ open, check, wait }) {
     const p = await loaded(open, '#sierra/2', { at: [88, 104, 1] });
     await p.click('#walk'); await p.until('walking', 'walking'); await p.idle();

@@ -4,7 +4,7 @@
   const post = (name, body) => fetch('/' + name, { method: 'POST', body });
   window.onerror = (m, f, l) => { post('note', `${m} ${f}:${l}`); };
   document.body.classList.add('closed');
-  Object.assign(canvas.style, { width: SIDE + 'px', height: SIDE + 'px', inset: '0 auto auto 0' });
+  Object.assign(canvas.style, { width: SIZE[0] + 'px', height: SIZE[1] + 'px', inset: '0 auto auto 0' });
   state.anim = false; skyMoves = false;
   while (!atlas || !level || !glx.skyTex) await wait(50);
   for (const s of SHOTS) {

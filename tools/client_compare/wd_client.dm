@@ -1,5 +1,5 @@
 // Shows chosen places of the dumped world to a real client. Used by compare.py only, never by update.py.
-// The client gets a bare mob with the renderers and the default settings of a player and no HUD.
+// The client gets a bare mob with the renderers and the settings of a player that the site uses, see render.js, and no HUD.
 #define WD_CLIENT_DIR "data/webdump/"
 
 var/global/wd_client_done = FALSE
@@ -18,6 +18,11 @@ var/global/wd_client_done = FALSE
 	invisibility = INVISIBILITY_ABSTRACT
 
 /mob/wd_viewer/get_preference_value(preference)
+	switch(preference)
+		if(/datum/client_preference/exposurelevel)
+			return GLOB.PREF_MED
+		if(/datum/client_preference/glare)
+			return GLOB.PREF_NO
 	var/datum/client_preference/setting = get_client_preference(preference)
 	return setting?.default_value
 
@@ -110,7 +115,7 @@ var/global/wd_client_done = FALSE
 		if(blocked)
 			continue
 		var/list/row = list(T.x, T.y, T.z)
-		for(var/turf/V in dview(7, T))
+		for(var/turf/V in dview("19x15", T))
 			row += V.x
 			row += V.y
 		out += jointext(row, "\t")

@@ -4,7 +4,7 @@ usage: python compare.py client [--away FROM TO] [--walk] [--lamps]     start a 
        python compare.py site [--away] [--walk]               draw the same places with the site and compare
 
 The state of the game differs from round to round, so both pictures come from the same server run. `client` opens a
-game window for a minute or two and closes it. With --walk both sides show the 15x15 view of a player with walls. With --lamps all lamps are on. `site` alone is enough after a change in app.js or build.py.
+game window for a minute or two and closes it. With --walk both sides show the 19x15 view of a player with walls. With --lamps all lamps are on. `site` alone is enough after a change in app.js or build.py.
 Places are in places.txt. Results are in <work>/result: <place>.png holds the client, the site and the difference.
 """
 import argparse
@@ -26,8 +26,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import update                                                                                  # noqa: E402
 EDGE = next((p for p in (os.path.expandvars(r'%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe'), os.path.expandvars(r'%ProgramFiles%\Microsoft\Edge\Application\msedge.exe')) if os.path.exists(p)), None)
-VIEW = 23           # tiles, 736 pixels: the size of the space picture of the game
-WALK_VIEW = 15
+VIEW = 23, 23       # tiles, 736 pixels: the size of the space picture of the game
+WALK_VIEW = 19, 15
 
 
 def read_places(kind):
@@ -61,7 +61,7 @@ def client(o, kind):
     log = os.path.join(work, 'client.log')
     seeker = None
     with open(log, 'wb') as f:
-        server = subprocess.Popen([update.BYOND + 'dd.exe', 'baystation12.dmb', str(port), '-invisible', '-trusted', '-close', '-params', f'{params}&client=1&view={o.view}x{o.view}{"&walls=1" if o.walk else ""}{"" if o.lamps else "&lamps=0"}'], cwd=folder, stdout=f, stderr=f)
+        server = subprocess.Popen([update.BYOND + 'dd.exe', 'baystation12.dmb', str(port), '-invisible', '-trusted', '-close', '-params', f'{params}&client=1&view={o.view[0]}x{o.view[1]}{"&walls=1" if o.walk else ""}{"" if o.lamps else "&lamps=0"}'], cwd=folder, stdout=f, stderr=f)
         try:
             text, until = '', time.time() + 600
             while 'WEBDUMP tiles=' not in text:
@@ -138,7 +138,7 @@ def site_shots(o, kind):
         shutil.copy(os.path.join(o.source, f), site)
     page = open(os.path.join(o.source, 'index.html'), encoding='utf-8').read()
     code = open(os.path.join(HERE, 'shots.js'), encoding='utf-8').read()
-    open(os.path.join(site, 'shots.html'), 'w', encoding='utf-8').write(page.replace('</body>', f'<script>const SHOTS={json.dumps(places)},SIDE={o.view * 32},WALK={json.dumps(o.walk)};{code}</script></body>'))
+    open(os.path.join(site, 'shots.html'), 'w', encoding='utf-8').write(page.replace('</body>', f'<script>const SHOTS={json.dumps(places)},SIZE={[v * 32 for v in o.view]},WALK={json.dumps(o.walk)};{code}</script></body>'))
     shutil.rmtree(shots, ignore_errors=True)
     os.makedirs(shots)
     done, notes = threading.Event(), []
