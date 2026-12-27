@@ -156,7 +156,6 @@ var/global/list/wd_count = list("maptext" = 0, "vis_contents" = 0, "particles" =
 		AM = OO.associated_atom
 	return istype(AM, /obj/machinery/light) || istype(AM, /obj/machinery/light_switch) || istype(AM, /atom/movable/openspace/multiplier)
 
-/// Turns on every lamp that is not broken on the map, with power or without.
 /proc/wd_turn_on()
 	. = 0
 	for(var/atom/movable/AM as anything in wd_lamps)
@@ -205,7 +204,7 @@ var/global/list/wd_count = list("maptext" = 0, "vis_contents" = 0, "particles" =
 			if(!seen[N])
 				. |= wd_joined(N, seen)
 
-/// Whether a door opens or closes now. For this second the game plays an animation over the door, and the door under it has the sign of a missing picture.
+/// While a door moves, the game plays an animation over it, and the door itself has the sign of a missing picture.
 /proc/wd_doors_move()
 	for(var/obj/machinery/door/D in world)
 		if(D.loc && D.operating == DOOR_OPERATING_YES)
@@ -219,9 +218,7 @@ var/global/list/wd_count = list("maptext" = 0, "vis_contents" = 0, "particles" =
 	var/ready_at
 	/// When the light of the turned on lamps may be ready.
 	var/lit_at
-	/// What the first part of the dump has, for the log.
 	var/summary
-	/// The crew member who walks over the site.
 	var/mob/living/carbon/human/walker
 
 /datum/unit_test/webdump/start_test()
@@ -248,7 +245,6 @@ var/global/list/wd_count = list("maptext" = 0, "vis_contents" = 0, "particles" =
 			lit_at = world.time + 5 SECONDS
 			return 0
 	else
-		// the light, then its copies on the decks above
 		var/busy = length(SSlighting.light_queue) + length(SSlighting.corner_queue) + length(SSlighting.overlay_queue) + length(SSzcopy.queued_turfs) + length(SSzcopy.queued_overlays)
 		if(world.time < lit_at || (busy && world.time < lit_at + 45 SECONDS))
 			return 0
@@ -342,7 +338,6 @@ var/global/list/wd_count = list("maptext" = 0, "vis_contents" = 0, "particles" =
 				atoms += length(parts)
 				wd_buf += jointext(list("T", x, y, z, wd_index(T.loc.name), light, jointext(parts, ";")), "\t")
 			wd_flush()
-		// the space behind the level and whether it is connected to the level above
 		wd_buf += jointext(list("K", z, wd_app(SSskybox.get_skybox(z)), HasAbove(z) ? 1 : 0), "\t")
 		wd_flush()
 	if(walker)

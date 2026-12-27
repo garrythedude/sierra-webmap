@@ -38,7 +38,6 @@ MEMORY_WAIT = 900                   # how long to wait for memory before giving 
 
 
 def free_memory():
-    """Free physical memory in MB."""
     if not WINDOWS:
         with open('/proc/meminfo') as f:
             return int(re.search(r'MemAvailable:\s+(\d+)', f.read())[1]) // 1024
@@ -91,7 +90,7 @@ class Game:
         shutil.unpack_archive(tar, self.path, 'tar', filter='data')
         os.remove(tar)
         commit, date = subprocess.run(['git', 'log', '-1', '--format=%H %cs'], cwd=self.repo, check=True, capture_output=True, text=True).stdout.split()
-        with open(os.path.join(self.work, 'commit.json'), 'w') as f:       # shown on the site
+        with open(os.path.join(self.work, 'commit.json'), 'w') as f:
             json.dump(dict(commit=commit, date=date, site=os.environ.get('GITHUB_SHA', '')), f)       # the workflow compares both commits
         example, config = os.path.join(self.path, 'config', 'example'), os.path.join(self.path, 'config')
         for f in os.listdir(example):

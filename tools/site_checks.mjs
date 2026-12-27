@@ -90,7 +90,6 @@ export default {
     await p.js('state.anim = false'); const game = await sum();
     await p.click('[data-all="2"]'); const all = await sum(); check('all pipes are shown', all !== game); await p.click('[data-all="0"]'); check('pipes are hidden', ![game, all].includes(await sum()));
     await p.click('[data-all="1"]'); check('back to the look of the game', await sum() === game);
-    // every row works, and every pipe is in the right one
     for (const id of [1, 2, 3, 4]) { await p.click(`[name=net${id}][aria-label$="hide"]`); check(`row ${id} hides its things`, await p.js(`return state.modes.join() === [0, 1, 1, 1, 1].with(${id}, 0).join()`)); await p.click(`[name=net${id}][aria-label$="in game"]`); }
     const wrong = await p.js(`const right = t => /^.obj.(structure.cable|machinery.power.terminal)/.test(t) ? 1 : /^.obj.structure.disposalpipe/.test(t) ? 8 : /\\/(supply|scrubbers)\\b/.test(t) ? 2 : 4, bad = new Set(), seen = new Set(); for (const l of map.levels) for (let i = 0; i < l.atoms.length; i += 6) { const net = l.atoms[i + 5] >> 4, t = map.types[l.atoms[i + 3]]; if (net && !(l.atoms[i + 5] & 8)) { seen.add(net); if (right(t) !== net) bad.add(net + t); } } return seen.size === 4 ? [...bad] : ['groups ' + [...seen]]`);
     check('every pipe is in its row', !wrong.length, wrong.join(' ')); check('and the look of the game is back', await sum() === game);
@@ -105,7 +104,6 @@ export default {
     await p.click('#light'); check('the light turns off', await sum() !== game); await p.click('#light'); check('and on again', await sum() === game); await p.close();
   },
   async 'a reload brings back the usual look'({ open, check }) {
-    // everything that a visitor can change and what the page shows about it
     const look = p => p.js(`const { map, level, x, y, zoom, light, lamps, dim, zones, anim, modes } = state; return JSON.stringify({ map, level, x, y, zoom, light, lamps, dim, zones, anim, modes, inputs: [...document.querySelectorAll('#panel input')].map(e => /checkbox|radio/.test(e.type) ? e.checked : e.value) })`);
     const p = await open('#sierra/3'); await p.until("typeof map !== 'undefined' && map && atlas", 'the map'); await p.idle(); const usual = await look(p);
     await p.click('#current'); await p.click('#often'); await p.js("document.getElementById('online').focus()"); await p.key('ArrowRight'); await p.click('#current'); for (const b of ['#lamps', '#light', '#anim', '#zones', '[data-all="2"]', '#dim']) await p.click(b); await p.click('#search'); await p.type('sleeper'); await p.click('#results button'); await p.idle();
@@ -126,7 +124,6 @@ export default {
   },
   async 'machines on the pipes'({ open, check }) {
     const p = await loaded(open, '#sierra/3', { at: [132, 128, 1] });
-    // every kind of a machine: how many there are, in which rows they are, how many get a connection when the row shows all
     const kinds = await p.js(`const out = {}; for (const l of map.levels) for (let i = 0; i < l.atoms.length; i += 6) { const t = map.types[l.atoms[i + 3]], f = l.atoms[i + 5]; if (f & 3 || !/^.obj.machinery.(atmospherics|meter)/.test(t) || /atmospherics.pipe/.test(t)) continue;
       const k = t.split('/').slice(3, 6).filter(s => s !== 'atmospherics').slice(0, 2).join(' '), o = out[k] ||= { n: 0, rows: {}, joined: 0 }, now = map.looks[l.atoms[i + 2]].length, whole = map.looks[l.whole.get(i) ?? l.atoms[i + 2]].length; o.n++; o.rows[f >> 4] = (o.rows[f >> 4] || 0) + 1; if (whole > now) o.joined++; } return out`);
     console.log('  ' + Object.entries(kinds).map(([k, o]) => `${k} ${JSON.stringify(o.rows)}`).join(', '));
@@ -143,7 +140,6 @@ export default {
   },
   async 'lamps'({ open, check }) {
     const p = await loaded(open, '#sierra/2', { at: [75, 112, 1] });
-    // how bright the view is, and how much light and how many different lamps the level has
     const sum = () => p.js('state.anim = false; draw(); while (!canvas.dataset.idle) draw(); const b = new Uint8Array(600 * 600 * 4); gl.readPixels(500, 100, 600, 600, gl.RGBA, gl.UNSIGNED_BYTE, b); let s = 0; for (let i = 0; i < b.length; i++) if (i % 4 < 3) s += b[i]; return s / b.length');
     check('all lamps are on at first', await p.js("return state.lamps && document.getElementById('lamps').checked")); const on = await sum(); await p.shot('lamps_on');
     await p.click('#lamps'); const off = await sum(); await p.shot('lamps_off'); check('the light goes down with the lamps', off < on * 0.8, `${on} ${off}`); check('lamps look different', await p.js('return level.swap.length > 50'));
@@ -153,16 +149,15 @@ export default {
   },
   async 'space around the ship'({ open, check }) {
     const p = await loaded(open, '#sierra/1', { width: 1600, height: 1000 }); await p.js("state.anim = false; document.body.classList.add('closed')");
-    // the space alone, then the ship alone; `dim` is how the game shows the space over the decks below, it stays in the walk
+    // dim: how the game shows the space over the decks below
     const r = await p.js(`const px = () => { const b = new Uint8Array(canvas.width * canvas.height * 4); gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; }, other = (a, b) => a.reduce((n, v, i) => n + (v !== b[i]), 0);
       const sky = (lit, whole) => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height); drawSky(level, 800, 500, 1, 0, 0, 1, state.zoom * TILE, state.x / TILE, state.y / TILE, lit, whole); return px(); };
       const decks = []; for (const i of [0, 1, 2]) { openLevel(i, true); do draw(); while (!canvas.dataset.idle);
         const rooms = [...level.area].filter(([, n]) => map.text[n].trim() !== 'Space').length, flat = sky(false, false), even = sky(true, false), dim = other(sky(false, true), sky(true, true));
         const out = new Set(); even.forEach((v, k) => { if (v !== flat[k]) { const n = k >> 2, x = Math.floor((n % 1600 + .5 - 800) / state.zoom / TILE + state.x / TILE) + level.box[0], y = Math.floor((Math.floor(n / 1600) + .5 - 500) / state.zoom / TILE + state.y / TILE) + level.box[1]; if (map.text[level.area.get(y * 1000 + x)]?.trim() === 'Space') out.add(x + ',' + y); } });
-        // things of the decks below are dimmed as before: without their shade the picture is another one
         const real = drawSky, b = [...level.chunks.values()], look = () => { drawSky = () => {}; version++; do draw(); while (!canvas.dataset.idle); drawSky = real; return px(); }, ship = look(), lists = b.map(c => c.list);
         b.forEach(c => { c.list = c.list.filter(k => !(level.atoms[k + 5] & 4)); }); const light = look(); b.forEach((c, k) => { c.list = lists[k]; }); version++;
-        // tiles with nothing but open space, where a copy with colours is a thing of the decks below: no trace of a shade in the picture of the ship
+        // bare: nothing but open space, a copy with colours is a thing of the decks below
         let traces = 0; const bare = new Set([...level.area].filter(([key, n]) => map.text[n].trim() === 'Space' && (level.tiles.get(key) || [0]).every(k => /open.space$|openspace.(multiplier|mimic)$/.test(map.types[level.atoms[k + 3]]) && !(/mimic$/.test(map.types[level.atoms[k + 3]]) && map.looks[level.atoms[k + 2]].some(q => map.colors[map.prims[q * 7 + 4]][0])))).map(([key]) => key)); do draw(); while (!canvas.dataset.idle);
         for (const c of b) { if (!c.tex) continue; const n = c.side, k = n / CHUNK, d = new Uint8Array(n * n * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, glx.chunkFbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, c.tex, 0); gl.readPixels(0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
           for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const q = (y * n + x) * 4; if (d[q + 3] && d[q + 3] < 255 && !(d[q] | d[q + 1] | d[q + 2]) && bare.has((c.oy + Math.floor(y / k) + level.box[1]) * 1000 + c.ox + Math.floor(x / k) + level.box[0])) traces++; } }
@@ -177,7 +172,7 @@ export default {
     check('zones that touch have different colours', await p.js(`return index.length && map.levels.every(l => { const z = zonesOf(map, l), W = l.w, d = new Uint8Array(W * l.h * 4), f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, z.tex, 0); gl.readPixels(0, 0, W, l.h, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f);
       let bad = 0; for (let i = 0; i < W * l.h; i++) for (const j of [(i + 1) % W ? i + 1 : i, i + W]) if (j < W * l.h && d[i * 4 + 3] && d[j * 4 + 3] && (d[i * 4] !== d[j * 4] || d[i * 4 + 1] !== d[j * 4 + 1]) && d[i * 4 + 2] === d[j * 4 + 2]) bad++; return !bad; })`));
     check('names stay inside of their zones', await p.js(`return map.levels.every(l => zonesOf(map, l).names.every(n => { const at = l.area.get((Math.floor(n.y) + l.box[1]) * 1000 + Math.floor(n.x) + l.box[0]); return at !== undefined && map.text[at].replace(/ /g, '').includes(n.text.replace(/[\\s\u00a0]/g, '')); }))`));
-    // how far the names are from the middle of the zones that are plain rectangles, and which ones stick out of any zone at the zoom they appear at
+    // off: not in the middle of a rectangle, wide: sticks out of its zone at the zoom it appears at
     const [boxes, off, wide] = await p.js(`let n = 0; const off = [], wide = []; for (const l of map.levels) {
       const W = l.w, zone = new Uint16Array(W * l.h), numbers = new Map(); for (let i = 0; i < l.areas.length; i += 3) { const name = map.text[l.areas[i + 2]].trim(); if (name === 'Space') continue; if (!numbers.has(name)) numbers.set(name, numbers.size + 1); zone[(l.areas[i + 1] - l.box[1]) * W + l.areas[i] - l.box[0]] = numbers.get(name); }
       zoneParts(zone, W, l.h).forEach((q, i) => {
@@ -214,10 +209,8 @@ export default {
     const a = await p.js(place); await p.key('d', 'KeyD', { hold: () => stepped(p, a) }); await p.idle(); const b = await p.js(place);
     check('the lit corridor is visible', await p.js('draw(); const b = new Uint8Array(200 * 200 * 4); gl.readPixels(700, 300, 200, 200, gl.RGBA, gl.UNSIGNED_BYTE, b); let n = 0; for (let i = 0; i < b.length; i += 4) n += b[i] + b[i + 1] + b[i + 2] > 60; return n > 4000'));
     check('steps to the right', b[0] > a[0] && b[1] === a[1], JSON.stringify([a, b])); await p.idle(); await p.shot('walk');
-    // a wall stops the walker
     const [w] = await tiles(p, '(i, x, y, w) => i === 1 && canStand(map.levels[i], x, y) && walkAt(map.levels[i], x, y + 1) & W_BLOCKED && !(w >> 8)'); await putAt(p, ...w); await p.key('ArrowUp', 'ArrowUp', { hold: 300 }); await wait(250);
     check('a wall stops the walker', JSON.stringify(await p.js(place)) === JSON.stringify([w[1], w[2], w[0]]), await p.js(place));
-    // a door lets through
     const [d] = await tiles(p, '(i, x, y, w) => i === 1 && w & W_DOOR && !(w >> 8) && !(w & W_BLOCKED) && canStand(map.levels[i], x - 1, y) && canStand(map.levels[i], x + 1, y) && !(walkAt(map.levels[i], x - 1, y) >> 8) && !(walkAt(map.levels[i], x + 1, y) >> 8)');
     await putAt(p, d[0], d[1] - 1, d[2]); await p.js('stepTo(4); stepTo(4)'); check('a door lets through', (await p.js(place))[0] === d[1] + 1, await p.js(place));
     check('a closed door hides what is behind it', await p.js(`moveTo(${d[0]}, ${d[1] - 1}, ${d[2]}, false); const n = 2 * SIGHT + 1; return !(walkAt(level, ${d[1]}, ${d[2]}) & W_OPAQUE) || !walking.sight[SIGHT * n + SIGHT + 2]`));
@@ -226,7 +219,6 @@ export default {
   },
   async 'change the deck and the map in the walk'({ open, check }) {
     const p = await loaded(open, '#sierra/4', { at: [80, 98, 1] }), press = async n => { await p.click(`#levels button:nth-child(${n})`); await p.idle(); };
-    // the picture on the screen and the one made anew
     const same = () => p.js(`const look = () => { draw(); const b = new Uint8Array(600 * 600 * 4); gl.readPixels(500, 100, 600, 600, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; }, a = look(); version++; const b = look(); return a.every((v, i) => v === b[i]) && new Set(a).size > 20`);
     await p.js('state.anim = false'); await p.click('#walk'); await p.until('walking', 'walking'); await putAt(p, 3, 80, 98); await p.idle();
     await press(2); check('the walker goes to the deck and not into the locker there', (await p.js(place)).join() === '79,98,1', await p.js(place)); check('and sees it at once', await same()); await p.shot('walk_deck');

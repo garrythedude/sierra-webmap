@@ -25,7 +25,7 @@ var/global/list/awaycheck_drops             // site = in how many rounds it came
 /datum/map/sierra/proc/awaycheck_rehearse()
 	var/started = world.timeofday
 	var/usual = min_offmap_players
-	var/list/drops = list()    // site = in how many rounds it came up, for every number of players
+	var/list/drops = list()
 	rand_seed(1)    // every server must get the same list, they load slices of it
 	for(var/online = 0 to AWAYCHECK_ONLINE step AWAYCHECK_STEP)
 		awaycheck_drops = list()

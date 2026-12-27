@@ -27,7 +27,6 @@ window.WEBMAP = {
     const done = waiting.get(id); waiting.delete(id); if (done) done();
   },
 };
-/** Colours and draw order of a map or of the walker. */
 function prepareLook(m) {
   // the palette gets one more row: the flat shade of the deck below for the view without light
   const n = m.colors.length, pal = new Float32Array((n + 1) * 20);
@@ -39,7 +38,7 @@ function prepareLook(m) {
 }
 function prepare(m) {
   prepareLook(m);
-  // the shade of a deck two or more floors below is a copy without the flag of a shade: it is known by its type and its black colour
+  // the shade of a deck two or more floors below has no flag of a shade
   const copy = m.types.map(t => t.startsWith('/atom/movable/openspace/')), black = m.looks.map(l => { const c = l.length && m.colors[m.prims[l[0] * 7 + 4]]; return !!c && c[15] + c[19] < 1 && c.every((v, i) => i % 4 === 3 || !v); });
   m.isShade = (type, look) => copy[type] && black[look];
   for (const l of m.levels) {
@@ -72,7 +71,6 @@ function prepare(m) {
   }
 }
 
-/** The light of a level and the look of its lamps: as they are at the start of a round or all on. */
 function setLamps(l, on) { for (const [i, ...looks] of l.swap) l.atoms[i] = looks[+on]; Object.assign(l, l.lamps[+on]); }
 
 /** What dims the space on every tile: its light and the shade of the decks below. Four corners per tile. Alpha marks the tiles outside of the ship. */
@@ -92,7 +90,6 @@ function skyLight(m, l) {
 
 // ---------------------------------------------------------------- Frame
 const clock = () => state.anim ? performance.now() / 100 : 0;
-/** Draws a level so that the point (x, y) of the map is in the middle of the box. Returns how many chunks are still missing. */
 function drawLevel(l, x, y, scale, W, H) {
   const left = W / 2 - x * scale, bottom = H / 2 - y * scale, visible = [];
   for (const b of l.chunks.values()) {
@@ -133,7 +130,6 @@ function draw() {
 function redraw() { if (!frameAsked) { frameAsked = true; delete canvas.dataset.idle; requestAnimationFrame(draw); } }
 function rebake() { version++; redraw(); }
 
-/** Names of the zones, frames around the found things and a brighter one around the thing that the search went to. */
 function placeMarks() {
   const px = TILE * state.zoom, side = Math.max(6, px), put = (el, x, y) => {
     el.style.width = el.style.height = side + 'px';
@@ -173,8 +169,7 @@ function openLevel(i, fit) {
   }
   fillLevels(); showPlace(); showAddress(); redraw();
 }
-/** Keeps the same place in view when the deck changes: decks may have different borders.
- *  The walker goes to the nearest tile to stand on, and from a room to a room: decks have different shapes too. */
+/** Decks have different borders and shapes: the view keeps its place, the walker goes to the nearest free tile, from a room to a room. */
 function switchLevel(i) {
   if (walking) {
     const l = map.levels[i], { x, y } = walking, spot = standNear(l, x, y, !inSpace(level, x, y)) || standNear(l, x, y);
@@ -184,7 +179,6 @@ function switchLevel(i) {
   const old = level.box; openLevel(i, false);
   state.x += (old[0] - level.box[0]) * TILE; state.y += (old[1] - level.box[1]) * TILE; redraw();
 }
-/** Moves the view to a tile and keeps it out from under the panel. */
 function goTo(i, x, y) {
   if (i !== state.level) openLevel(i, false);
   state.zoom = Math.max(state.zoom, 1);
@@ -266,14 +260,12 @@ function fillLevels() {
   const names = info() ? info().levels : []; $('levels').replaceChildren(); $('levels').hidden = names.length < 2;
   names.forEach((n, i) => { const b = el('button', { type: 'button', textContent: n, onclick: () => { if (level) { switchLevel(i); $('levels').children[i].focus(); } } }); b.setAttribute('aria-pressed', i === state.level); $('levels').append(b); });
 }
-/** The corner: the tile under the mouse or under the walker, and its zone when zones are on. */
 function showPlace() {
   const area = hover && level && state.zones ? level.area.get(hover[1] * 1000 + hover[0]) : undefined;
   $('coords').textContent = hover ? `${hover[0]}, ${hover[1]}` + (area === undefined ? '' : ` · ${map.text[area].trim()}`) : '';
 }
 
 // ---------------------------------------------------------------- Search
-/** Everything on the map by name: areas and objects, each with the list of its tiles. Built at the first search. */
 function catalogue() {
   if (map.catalogue) return map.catalogue;
   const all = new Map(), add = (kind, name, type, spot) => {
@@ -301,7 +293,6 @@ function fillSearch() {
     box.append(b);
   }
 }
-/** The first click shows the nearest one, the next clicks go through the rest. */
 function pick(c, button) {
   if (!found || found.item !== c) {
     const cx = state.x / TILE + level.box[0], cy = state.y / TILE + level.box[1];

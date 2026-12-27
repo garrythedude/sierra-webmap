@@ -240,8 +240,6 @@ class Look:
 
 
 class Dump:
-    """One server run: looks, texts and tiles by z-level"""
-
     def __init__(self, root, run):
         folder = f'{root}dump/{run}/'
         self.run, self.looks, self.text, self.tiles, self.space = run, {}, {}, collections.defaultdict(list), {}
@@ -286,8 +284,6 @@ class Dump:
 
 
 class Table:
-    """List of unique values"""
-
     def __init__(self):
         self.ids, self.list = {}, []
 
@@ -369,7 +365,7 @@ class MapBuilder:
                     mine.append(p)
         if together:                # overlays on other planes stay on them, the rest becomes one picture on the layer of the parent
             group = sorted((p for p in mine if p.plane == plane), key=lambda p: p.layer)
-            others = [p._replace(matrix=chain(p.matrix, m)) for p in mine if p.plane != plane]      # deeper ones
+            others = [p._replace(matrix=chain(p.matrix, m)) for p in mine if p.plane != plane]
             mine = self.flatten(group, m, layer) + others
         out += mine
         whole = [p for p in mine if p.plane == plane]
@@ -500,7 +496,7 @@ class MapBuilder:
         x0, y0, x1, y1 = b[0] + ox, b[1] + oy, b[2] + ox, b[3] + oy
         packed = lambda a: base64.b64encode(a.tobytes()).decode()
         lamps = dict(lit=packed(lit[y0:y1 + 2, x0:x1 + 2]), swap=[v for i, (_, a, new, _) in enumerate(found) if new != a[2] for v in (i, new)]) if self.dump.swap else {}
-        whole = [v for i, (_, a, _, look) in enumerate(found) if look != a[2] for v in (i, look)]       # pipes shown over the floor
+        whole = [v for i, (_, a, _, look) in enumerate(found) if look != a[2] for v in (i, look)]
         return dict(z=z, ox=ox, oy=oy, box=b, atoms=[v for _, a, _, _ in found for v in a], whole=whole, areas=[v for a in area for v in a], up=int(self.dump.space.get(z, ('', False))[1]),
                     light=packed(lum[y0:y1 + 2, x0:x1 + 2]), full=packed(full[y0:y1 + 1, x0:x1 + 1]), walk=packed(walk[y0:y1 + 1, x0:x1 + 1]), **lamps)
 

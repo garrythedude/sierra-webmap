@@ -42,7 +42,6 @@ function shortNames(names) {
   const [common] = [...starts].find(([, n]) => n > names.length / 2) || [];
   return names.map(s => common && s.includes(' - ') && start(s) === common ? s.slice(common.length + 3).replace(/^[- ]+/, '') || s : s);
 }
-/** Connected parts of the zones, each with its tiles as rows of a box. */
 function zoneParts(zone, W, H) {
   const seen = new Uint8Array(W * H), parts = [];
   for (let from = 0; from < zone.length; from++) {
@@ -89,7 +88,6 @@ function placeName(name, part) {
   const zoomFor = (k, wide, high) => Math.max((lines[k][0] + NAME_PAD) / wide, ((k + 1) * NAME_LINE + NAME_PAD) / high) / TILE;
   const fit = (wide, high) => { let best = 0; for (let k = 1; k < lines.length; k++) if (zoomFor(k, wide, high) < zoomFor(best, wide, high)) best = k; return best; };
   const place = (wide, high, x, y) => { const k = fit(wide, high); return { text: lines[k][1], from: zoomFor(k, wide, high), x: x0 + x, y: y0 + y }; };
-  // rectangles around the middle, two rows more every time
   let middle = { from: Infinity };
   const around = y => { let n = 0; for (let a = mx >> 1, b = mx + 1 >> 1; a >= 0 && b < w && tiles[y * w + a] && tiles[y * w + b]; a--, b++) n = b - a + 1; return n; };
   for (let a = my >> 1, b = my + 1 >> 1, wide = w; a >= 0 && b < h && (wide = Math.min(wide, around(a), around(b))); a--, b++) {
@@ -110,13 +108,12 @@ function placeName(name, part) {
   return place(b - a + 1, low, (a + b + 1) / 2, y + 1 - low / 2);
 }
 
-/** Colours and borders. `zoom` is the size of a tile, `camera` is the tile in the middle, like in drawSky(). */
 function drawZones(z, l, middleX, middleY, zoom, cameraX, cameraY, line) {
   const p = glx.zones; use(p, { zones: z.tex }); gl.enable(gl.BLEND); BLEND[0]();
   gl.uniform3fv(p.u['colors[0]'], ZONE_COLORS.flat().map(v => v / 255)); gl.uniform2f(p.u.middle, middleX, middleY); gl.uniform2f(p.u.camera, cameraX, cameraY);
   gl.uniform2f(p.u.box, l.w, l.h); gl.uniform1f(p.u.zoom, zoom); gl.uniform1f(p.u.line, line); quad();
 }
-let named = null;     // the zones whose names are in the page now
+let named = null;
 function placeNames(z) {
   const box = $('names'), W = canvas.clientWidth, H = canvas.clientHeight;
   if (named !== z) { named = z; box.replaceChildren(...(z ? z.names.map(n => el('span', { textContent: n.text })) : [])); }

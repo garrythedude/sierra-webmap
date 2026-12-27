@@ -21,7 +21,6 @@ function setWalker(data) {
 }
 
 const inSpace = (l, x, y) => map.text[l.area.get(y * 1000 + x)]?.trim() === 'Space';
-/** The tile nearest to (cx, cy) where the walker can stand. */
 function standNear(l, cx, cy, indoors) {
   let best = null, far = Infinity;
   for (const key of l.area.keys()) {
@@ -181,7 +180,6 @@ function drawSight(w, fx, fy) {
 // ---------------------------------------------------------------- Input
 function hold(dir) { const h = walking.held; if (!h.includes(dir)) h.push(dir); redraw(); }
 function release(dir) { if (walking) walking.held = walking.held.filter(d => d !== dir); }
-/** A finger or a mouse button held on one side of the walker leads there. */
 function walkClick(e) {
   canvas.setPointerCapture(e.pointerId);
   const lead = ev => {

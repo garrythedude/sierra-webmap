@@ -12,8 +12,8 @@ const FLOATS = 14, LAYOUT = [[0, 2, 0], [1, 4, 8], [2, 4, 24], [3, 3, 40], [4, 1
 
 const canvas = document.getElementById('view');
 const gl = canvas.getContext('webgl2', { alpha: false, antialias: false });
-let glx = null;     // programs, textures and buffers
-let atlas = null;   // { rects, anims, tex }
+let glx = null;
+let atlas = null;
 
 // ---------------------------------------------------------------- WebGL
 function program(vs, fs) {
@@ -45,7 +45,6 @@ function texture(filter, w, h, internal, format, type, data) {
   if (w) gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, format, type, data);
   return t;
 }
-/** A texture that can be drawn into. */
 function target(size, filter) {
   const tex = texture(filter, size, size, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null), fbo = gl.createFramebuffer();
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
@@ -144,7 +143,6 @@ function setupGl() {
         bool border = k.x < line && at(t - ivec2(1, 0)) != z || zoom - k.x < line && at(t + ivec2(1, 0)) != z || k.y < line && at(t - ivec2(0, 1)) != z || zoom - k.y < line && at(t + ivec2(0, 1)) != z;
         float a = border ? 0.9 : 0.28; o = vec4(colors[int(z.b * 255.0 + 0.5)] * a, a);
       }`),
-    // black over the tiles that the walker does not see
     sight: program(QUAD, `
       in vec2 uv; uniform sampler2D sight; uniform vec2 corner; uniform float view; out vec4 o;
       void main(){ o = vec4(0, 0, 0, texelFetch(sight, ivec2(floor(corner + uv * view)), 0).r > 0.0 ? 0 : 1); }`),
@@ -155,7 +153,6 @@ function setupGl() {
   gl.bindVertexArray(glx.spriteVao);
   for (const [i] of LAYOUT) { gl.enableVertexAttribArray(i); gl.vertexAttribDivisor(i, 1); }
 }
-/** Textures for the steps between, one set for every size of a chunk. */
 function helpersFor(size) {
   let h = glx.helpers.get(size);
   if (!h) glx.helpers.set(size, h = {
@@ -183,7 +180,7 @@ function setAtlas(meta, img) {
   glx.frames = texture(gl.NEAREST, 1024, n, gl.RGBA32F, gl.RGBA, gl.FLOAT, atlas.frames);
   setFrames(0);
 }
-/** Chooses the frame of every animation. Time is in tenths of a second, like the delays of the game. */
+/** Time is in tenths of a second, like the delays of the game. */
 function setFrames(time) {
   atlas.anims.forEach((a, i) => {
     let t = time % atlas.total[i], f = 0;
@@ -206,13 +203,12 @@ const BLEND = {
   4: () => gl.blendFuncSeparate(gl.DST_COLOR, gl.ZERO, gl.ZERO, gl.ONE),
   5: () => gl.blendFuncSeparate(gl.DST_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE),
 };
-/** Collects the sprites of a chunk into one buffer, pass by pass. Needed once for every set of options. */
 function gather(b, m, l, opts) {
   const a = l.atoms, lists = {}, anims = new Set();
   // a machine on pipes of two rows is shown as in the row that shows more
   const modes = Array.from({ length: 16 }, (_, net) => net ? Math.max(...[0, 1, 2, 3].filter(k => net >> k & 1).map(k => opts.modes[k + 1])) : GAME);
   for (const p of PASSES) lists[p] = [];
-  const even = skyMoves && !opts.walk;     // the shade of the decks below darkens only things and not the space between them, see drawSky()
+  const even = skyMoves && !opts.walk;     // see drawSky()
   for (const i of b.list) {
     const flags = a[i + 5], net = flags >> 4, hidden = flags & 1, mimic = flags & 2, machine = flags & 8, mode = modes[net], dusk = even && (flags & 4 || m.isShade?.(a[i + 3], a[i + 2]));
     if (mode === HIDE || (hidden && mode !== ALL)) continue;
@@ -267,14 +263,12 @@ function drawRuns(b, pass, m, originX, originY, size, light = WHITE) {
 }
 function into(t) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.viewport(0, 0, t.size, t.size); }
 function clearInto(t) { into(t); gl.clear(gl.COLOR_BUFFER_BIT); }
-/** One filter step: draws `from` into `to`. */
 function step(p, from, to, dx, dy, set) {
   into(to); use(p, { tex: from.tex }); gl.uniform2f(p.u.dir, dx / from.size, dy / from.size); if (set) set(p.u); quad();
 }
 function drawChunk(b, m, l, opts) {
   const X = b.ox * TILE, Y = b.oy * TILE, S = b.n * TILE, { mask, cones, lamp } = helpersFor(S), has = p => b.runs[p].length > 0;
   gl.enable(gl.BLEND); gl.clearColor(0, 0, 0, 0);
-  // helpers that need their own textures go first
   if (opts.light) {
     clearInto(mask); drawRuns(b, 'mask', m, X, Y, S);
     if (has('cones')) {
@@ -318,7 +312,6 @@ function drawChunk(b, m, l, opts) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   b.mipmaps = false; b.frames = framesOf(b); b.eye = eyeOf(b, opts.eye);
 }
-/** Changes when any animation of the chunk shows another frame. */
 const framesOf = b => { let k = 0; for (const a of b.anims) k = (k * 31 + atlas.now[a] + 1) | 0; return k; };
 /** Eyes of the walker see a little in the dark: [x, y, radius, strength] in tiles. Changes when the chunk must be drawn again. */
 const eyeOf = (b, eye) => eye && eye[3] > 0 && Math.abs(eye[0] - b.ox - b.n / 2) < b.n / 2 + eye[2] && Math.abs(eye[1] - b.oy - b.n / 2) < b.n / 2 + eye[2] ? eye.join() : '';
@@ -328,8 +321,8 @@ function dropChunk(b) { gl.deleteTexture(b.tex); gl.deleteBuffer(b.buffer); b.te
 /** Where the picture of space is for a player on this tile, see update_skybox(): over the whole level it moves by the part that does not fit the view. */
 const skyShift = (l, x, y) => [x + l.box[0] + l.ox, y + l.box[1] + l.oy].map(v => Math.round((v / 200 - .5) * (SKY - VIEW * TILE)));
 /** Space behind the map. It moves slower than the map, like in the game. `zoom` is the size of a tile, `camera` is the tile in the middle.
- *  The game shows the picture once and dims it over the decks below. `whole` is for the view of a player: just like that. The view from afar
- *  repeats the picture without its black border and does not dim it around the ship, where the edges of the open space would show as boxes. */
+ *  `whole`: as the game shows it to a player, once and dimmed over the decks below. The view from afar repeats it without its black border
+ *  and does not dim it around the ship, where the edges of the open space would show as boxes. */
 function drawSky(l, middleX, middleY, scale, shiftX, shiftY, power, zoom, cameraX, cameraY, lit, whole) {
   if (!glx.skyTex) return;
   use(glx.sky, { tex: glx.skyTex, light: l.skyTex }); gl.disable(gl.BLEND);
