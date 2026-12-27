@@ -1,5 +1,6 @@
 // Drives the site in a headless Edge like a user does: mouse, keyboard and a phone. No packages needed.
-// usage: node site_check.mjs <site folder> <folder for pictures> [name of one check]
+// usage: node site_check.mjs <site folder> <folder for pictures> [name of one check, or a part of them]
+// The parts 1/4, 2/4, 3/4 and 4/4 can run side by side. They leave out the first check: it takes as long as a part.
 // BROWSER_BIN is the path of another browser, BROWSER_ARGS its extra arguments (--use-angle=swiftshader: no video card).
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -67,10 +68,12 @@ async function open(hash = '', { width = 1280, height = 800, phone = false, file
 }
 
 const checks = await import(new URL('./site_checks.mjs', import.meta.url));
+const part = only?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number);
+const chosen = Object.entries(checks.default).filter(([name], i) => part ? i && i % part[1] === part[0] % part[1] : !only || name.includes(only));
+if (!chosen.length) check(`there is no check "${only}"`, false);
 const started = Date.now();
 try {
-  for (const [name, run] of Object.entries(checks.default)) {
-    if (only && !name.includes(only)) continue;
+  for (const [name, run] of chosen) {
     const t = Date.now(); console.log(name);
     try { await run({ open, check, wait, site }); } catch (e) { check(name, false, e.stack); }
     console.log(`  ${((Date.now() - t) / 1000).toFixed(1)} s`);

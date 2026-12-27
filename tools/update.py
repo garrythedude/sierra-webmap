@@ -1,6 +1,6 @@
 """Build the site in dist/ from the current commit of SierraBay12.
 
-usage: python update.py [--repo DIR] [--work DIR] [--site DIR] [--jobs N] [--only sierra|aways]
+usage: python update.py [--repo DIR] [--work DIR] [--site DIR] [--jobs N] [--only sierra|aways] [--pages]
 
 The site has the ship and the away sites of the rotation, the game itself tells which ones: see wd_pool.dm.
 
@@ -269,6 +269,11 @@ def copy_pages(site):
     """The sources of the pages are in pages/, the site folder holds only what this script makes"""
     for f in os.listdir(PAGES):
         shutil.copy(os.path.join(PAGES, f), os.path.join(site, f))
+    path = os.path.join(site, 'about.js')       # with --pages the maps are from an older commit of this repository than the pages
+    with open(path) as f:
+        about = f.read()
+    with open(path, 'w', newline='\n') as f:
+        f.write(re.sub(r'"site": "\w*"', '"site": "%s"' % os.environ.get('GITHUB_SHA', ''), about))
 
 
 def open_work(work):
@@ -285,7 +290,12 @@ def main():
     ap.add_argument('--site', default=SITE, help='folder of the site')
     ap.add_argument('--jobs', type=int, default=4, help='most servers at once')
     ap.add_argument('--only', nargs='+', choices=('sierra', 'aways'), default=['sierra', 'aways'])
+    ap.add_argument('--pages', action='store_true', help='keep the maps of the site and only bring its pages up to date')
     o = ap.parse_args()
+    if o.pages:
+        if not os.path.exists(os.path.join(o.site, 'about.js')):
+            sys.exit(f'{o.site} has no maps yet, run this without --pages')
+        return copy_pages(o.site)
     started = time.time()
     if not os.path.exists(os.path.join(o.repo, 'baystation12.dme')):
         sys.exit(f'{o.repo} is not a checkout of SierraBay12, give it with --repo')

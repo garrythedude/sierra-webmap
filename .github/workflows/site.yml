@@ -1,6 +1,8 @@
 # Runs the game, dumps the look of every map in the rotation and builds the site (tools/update.py).
 # Every morning it looks at SierraBay12 and publishes a new site to GitHub Pages if the game or this repository has changed.
 # The changelog, interfaces, sounds and documents of the game do not count: they change every night and no map shows them.
+# When no map has changed, the maps of the last good build are used again and the game does not run. To make them anew
+# delete the caches `maps-…` in Actions → Caches.
 # A run by hand publishes only with `publish`, without it the site is an artifact of the run.
 # Publishing needs Settings → Pages → Build and deployment → Source: "GitHub Actions".
 # A build that fails a check publishes nothing: the site keeps its last version and the next day tries again.
@@ -34,26 +36,32 @@ jobs:
       pages: read # the address of the site
     outputs:
       build: ${{ steps.compare.outputs.build }}
+      game: ${{ steps.compare.outputs.game }}
     steps:
       - id: compare
         env:
           GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.ref || 'dev-sierra' }}
           NOT_ON_MAPS: '^(html|nano|sound|sql|docs|test|tools|scripts|bin|\.github|\.vscode)/|/tgui/frontend/|\.(ya?ml|md|html|s?css|[jt]sx?|lock|py|sh|ogg|wav|mp3)$'
         run: |
           build=true
-          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            site=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url) || site=
-            # about.js of the site has the commits it was made from
-            curl -fsSL --retry 3 "${site%/}/about.js" -o about.js || : > about.js
-            old=$(sed -nE 's/.*"commit": "([0-9a-f]{40})".*/\1/p' about.js)
-            if [ -z "$old" ]; then echo "There is no site yet"
-            elif ! grep -q "$GITHUB_SHA" about.js; then echo "This repository has changed"
-            # GitHub lists 300 files at most
-            elif ! gh api "repos/SierraBay/SierraBay12/compare/$old...dev-sierra" --jq 'if (.status == "ahead" or .status == "identical") and (.files | length) < 300 then .files[] | .filename, (.previous_filename // empty) else "too many changes to list" end' > changed; then echo "Could not compare the commits"
-            elif grep -vE "$NOT_ON_MAPS" changed > seen; then echo "The game has changed since $old:"; head -n 20 seen
-            else build=false; echo "Nothing that a map shows has changed since $old, other files: $(wc -l < changed)"; fi
+          game=$(gh api "repos/SierraBay/SierraBay12/commits/$REF" --jq .sha)
+          site=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url) || site=
+          # about.js of the site has the commits it was made from
+          curl -fsSL --retry 3 "${site%/}/about.js" -o about.js || : > about.js
+          old=$(sed -nE 's/.*"commit": "([0-9a-f]{40})".*/\1/p' about.js)
+          if [ -z "$old" ]; then echo "There is no site yet"
+          # GitHub lists 300 files at most
+          elif ! gh api "repos/SierraBay/SierraBay12/compare/$old...$game" --jq 'if (.status == "ahead" or .status == "identical") and (.files | length) < 300 then .files[] | .filename, (.previous_filename // empty) else "too many changes to list" end' > changed; then echo "Could not compare the commits"
+          elif grep -vE "$NOT_ON_MAPS" changed > seen; then echo "The game has changed since $old:"; head -n 20 seen
+          else
+            echo "Nothing that a map shows has changed since $old, other files: $(wc -l < changed)"
+            game=$old # its maps are still good
+            if ! grep -q "$GITHUB_SHA" about.js; then echo "This repository has changed"
+            elif [ "$GITHUB_EVENT_NAME" = schedule ]; then build=false; fi
           fi
           echo "build=$build" | tee -a "$GITHUB_OUTPUT"
+          echo "game=$game" | tee -a "$GITHUB_OUTPUT"
 
   build:
     name: Build
@@ -63,41 +71,58 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+    outputs:
+      new-maps: ${{ steps.maps.outputs.cache-hit != 'true' }}
+      key: ${{ steps.maps.outputs.cache-primary-key }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Look for the maps of an earlier build
+        id: maps
+        uses: actions/cache/restore@v6
+        with:
+          path: dist
+          key: maps-${{ needs.check.outputs.game }}-${{ hashFiles('tools/update.py', 'tools/build.py', 'tools/webdump.dm', 'tools/wd_pool.dm') }}
+      - name: Put the new pages to these maps
+        if: steps.maps.outputs.cache-hit == 'true'
+        run: python tools/update.py --pages
+
+      # Without them the game has to run
       - uses: actions/checkout@v7
+        if: steps.maps.outputs.cache-hit != 'true'
         with:
           repository: SierraBay/SierraBay12
-          ref: ${{ inputs.ref || 'dev-sierra' }}
+          ref: ${{ needs.check.outputs.game }}
           path: game
           persist-credentials: false
       - name: Take the versions of BYOND and rust_g from the tests of the game
+        if: steps.maps.outputs.cache-hit != 'true'
         run: |
           for name in BYOND_MAJOR BYOND_MINOR RUST_G_REPO RUST_G_VERSION; do
             value=$(sed -nE "s/^  $name: *\"?([A-Za-z0-9._\/-]+)\"? *\r?$/\1/p" game/.github/workflows/test.yml | head -n 1)
             if [ -z "$value" ]; then echo "::error::no $name in .github/workflows/test.yml of the game"; exit 1; fi
             echo "$name=$value" | tee -a "$GITHUB_ENV"
           done
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
       - run: pip install pillow numpy
+        if: steps.maps.outputs.cache-hit != 'true'
       - name: BYOND cache
+        if: steps.maps.outputs.cache-hit != 'true'
         uses: actions/cache@v6
         with:
           path: ~/BYOND-${{ env.BYOND_MAJOR }}.${{ env.BYOND_MINOR }}
           key: ${{ runner.os }}-byond-${{ env.BYOND_MAJOR }}-${{ env.BYOND_MINOR }}
       - name: rust_g cache
+        if: steps.maps.outputs.cache-hit != 'true'
         uses: actions/cache@v6
         with:
           path: ~/.byond/bin/librust_g.so
           key: rust_g-${{ env.RUST_G_REPO }}-${{ env.RUST_G_VERSION }}
       - name: Install BYOND and rust_g
+        if: steps.maps.outputs.cache-hit != 'true'
         working-directory: game
         run: |
           bash scripts/install-rust_g-dependencies.sh
@@ -105,31 +130,21 @@ jobs:
           bash scripts/install-rust_g.sh
           bash install-byond.sh
       - name: Dump the maps and build the site
+        if: steps.maps.outputs.cache-hit != 'true'
         run: |
           source ~/BYOND-$BYOND_MAJOR.$BYOND_MINOR/byond/bin/byondsetup
           python tools/update.py --repo game --work "$RUNNER_TEMP/webmap"
       - name: Compare the maps with the dmm files
+        if: steps.maps.outputs.cache-hit != 'true'
         run: python tools/verify.py --repo game
-      - name: Every map draws something
-        env:
-          BROWSER_ARGS: --use-angle=swiftshader # there is no video card
-        run: node tools/site_check.mjs dist pictures 'every map draws something'
-      # These checks know places on Sierra. After a remap a check may fail while the site is fine, so they do not stop the daily run.
-      - name: Use the site in a browser
-        continue-on-error: ${{ github.event_name == 'schedule' }}
-        env:
-          BROWSER_ARGS: --use-angle=swiftshader
-        run: node tools/site_check.mjs dist pictures
       - name: Logs
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: logs
-          path: |
-            ${{ runner.temp }}/webmap/*.log
-            pictures
-      - if: github.event_name != 'schedule' && !inputs.publish
-        uses: actions/upload-artifact@v7
+          path: ${{ runner.temp }}/webmap/*.log
+
+      - uses: actions/upload-artifact@v7
         with:
           name: site
           path: dist
@@ -138,10 +153,63 @@ jobs:
         with:
           path: dist
 
+  test:
+    name: Check
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        checks: [every map draws something, 1/4, 2/4, 3/4, 4/4]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: dist
+      # The parts know places on Sierra. After a remap a check may fail while the site is fine, so they do not stop the daily run.
+      - name: Use the site in a browser
+        continue-on-error: ${{ github.event_name == 'schedule' && matrix.checks != 'every map draws something' }}
+        env:
+          BROWSER_ARGS: --use-angle=swiftshader # there is no video card
+          CHECKS: ${{ matrix.checks }}
+        run: node tools/site_check.mjs dist pictures "$CHECKS"
+      - name: Pictures
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pictures-${{ strategy.job-index }}
+          path: pictures
+
+  keep:
+    name: Keep the maps
+    needs: [build, test] # maps that fail a check are not used again
+    if: needs.build.outputs.new-maps == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: dist
+      - uses: actions/cache/save@v6
+        with:
+          path: dist
+          key: ${{ needs.build.outputs.key }}
+
   deploy:
     name: Deploy
     if: github.event_name == 'schedule' || inputs.publish
-    needs: build
+    needs: [build, test]
     runs-on: ubuntu-latest
     # Only this job can publish. It runs no code of the repository.
     permissions:
