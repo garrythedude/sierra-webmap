@@ -1,0 +1,26 @@
+macro "default"
+
+menu "menu"
+
+window "mainwindow"
+	elem "mainwindow"
+		type = MAIN
+		pos = 40,40
+		size = 744x744
+		anchor1 = none
+		anchor2 = none
+		is-default = true
+		statusbar = false
+		saved-params = ""
+		macro = "default"
+		can-resize = false
+	elem "map"
+		type = MAP
+		pos = 0,0
+		size = 744x744
+		anchor1 = 0,0
+		anchor2 = 100,100
+		icon-size = 32
+		zoom-mode = distort
+		is-default = true
+		saved-params = ""

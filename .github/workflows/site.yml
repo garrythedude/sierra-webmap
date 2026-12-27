@@ -1,0 +1,155 @@
+# Runs the game, dumps the look of every map in the rotation and builds the site (tools/update.py).
+# Every morning it looks at SierraBay12 and publishes a new site to GitHub Pages if the game or this repository has changed.
+# The changelog, interfaces, sounds and documents of the game do not count: they change every night and no map shows them.
+# A run by hand publishes only with `publish`, without it the site is an artifact of the run.
+# Publishing needs Settings → Pages → Build and deployment → Source: "GitHub Actions".
+# A build that fails a check publishes nothing: the site keeps its last version and the next day tries again.
+name: Site
+
+on:
+  schedule: # works only on the default branch
+    - cron: '0 6 * * *' # 08:00 in UTC+2, GitHub may start it later
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag or commit of SierraBay12'
+        default: dev-sierra
+      publish:
+        description: 'Publish to GitHub Pages'
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Look for changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: read # the address of the site
+    outputs:
+      build: ${{ steps.compare.outputs.build }}
+    steps:
+      - id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOT_ON_MAPS: '^(html|nano|sound|sql|docs|test|tools|scripts|bin|\.github|\.vscode)/|/tgui/frontend/|\.(ya?ml|md|html|s?css|[jt]sx?|lock|py|sh|ogg|wav|mp3)$'
+        run: |
+          build=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            site=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url) || site=
+            # about.js of the site has the commits it was made from
+            curl -fsSL --retry 3 "${site%/}/about.js" -o about.js || : > about.js
+            old=$(sed -nE 's/.*"commit": "([0-9a-f]{40})".*/\1/p' about.js)
+            if [ -z "$old" ]; then echo "There is no site yet"
+            elif ! grep -q "$GITHUB_SHA" about.js; then echo "This repository has changed"
+            # GitHub lists 300 files at most
+            elif ! gh api "repos/SierraBay/SierraBay12/compare/$old...dev-sierra" --jq 'if (.status == "ahead" or .status == "identical") and (.files | length) < 300 then .files[] | .filename, (.previous_filename // empty) else "too many changes to list" end' > changed; then echo "Could not compare the commits"
+            elif grep -vE "$NOT_ON_MAPS" changed > seen; then echo "The game has changed since $old:"; head -n 20 seen
+            else build=false; echo "Nothing that a map shows has changed since $old, other files: $(wc -l < changed)"; fi
+          fi
+          echo "build=$build" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: Build
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-26.04 # not ubuntu-latest: BYOND and rust_g need 32-bit libraries, which differ from image to image
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: SierraBay/SierraBay12
+          ref: ${{ inputs.ref || 'dev-sierra' }}
+          path: game
+          persist-credentials: false
+      - name: Take the versions of BYOND and rust_g from the tests of the game
+        run: |
+          for name in BYOND_MAJOR BYOND_MINOR RUST_G_REPO RUST_G_VERSION; do
+            value=$(sed -nE "s/^  $name: *\"?([A-Za-z0-9._\/-]+)\"? *\r?$/\1/p" game/.github/workflows/test.yml | head -n 1)
+            if [ -z "$value" ]; then echo "::error::no $name in .github/workflows/test.yml of the game"; exit 1; fi
+            echo "$name=$value" | tee -a "$GITHUB_ENV"
+          done
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pip install pillow numpy
+      - name: BYOND cache
+        uses: actions/cache@v6
+        with:
+          path: ~/BYOND-${{ env.BYOND_MAJOR }}.${{ env.BYOND_MINOR }}
+          key: ${{ runner.os }}-byond-${{ env.BYOND_MAJOR }}-${{ env.BYOND_MINOR }}
+      - name: rust_g cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.byond/bin/librust_g.so
+          key: rust_g-${{ env.RUST_G_REPO }}-${{ env.RUST_G_VERSION }}
+      - name: Install BYOND and rust_g
+        working-directory: game
+        run: |
+          bash scripts/install-rust_g-dependencies.sh
+          sudo apt-get install -y -o APT::Immediate-Configure=false zlib1g:i386 libcurl4t64:i386 # for rust_g and for BYOND 516.1664 and later
+          bash scripts/install-rust_g.sh
+          bash install-byond.sh
+      - name: Dump the maps and build the site
+        run: |
+          source ~/BYOND-$BYOND_MAJOR.$BYOND_MINOR/byond/bin/byondsetup
+          python tools/update.py --repo game --work "$RUNNER_TEMP/webmap"
+      - name: Compare the maps with the dmm files
+        run: python tools/verify.py --repo game
+      - name: Every map draws something
+        env:
+          BROWSER_ARGS: --use-angle=swiftshader # there is no video card
+        run: node tools/site_check.mjs dist pictures 'every map draws something'
+      # These checks know places on Sierra. After a remap a check may fail while the site is fine, so they do not stop the daily run.
+      - name: Use the site in a browser
+        continue-on-error: ${{ github.event_name == 'schedule' }}
+        env:
+          BROWSER_ARGS: --use-angle=swiftshader
+        run: node tools/site_check.mjs dist pictures
+      - name: Logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs
+          path: |
+            ${{ runner.temp }}/webmap/*.log
+            pictures
+      - if: github.event_name != 'schedule' && !inputs.publish
+        uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: dist
+      - if: github.event_name == 'schedule' || inputs.publish
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    name: Deploy
+    if: github.event_name == 'schedule' || inputs.publish
+    needs: build
+    runs-on: ubuntu-latest
+    # Only this job can publish. It runs no code of the repository.
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

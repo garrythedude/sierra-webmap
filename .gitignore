@@ -1,0 +1,16 @@
+# the site itself: tools/update.py makes it, GitHub Actions makes it again for Pages
+dist/
+# the game, checked out by the workflow
+game/
+# pictures of tools/site_check.mjs
+pictures/
+
+.claude/
+PLAN.md
+__pycache__/
+*.pyc
+# results of the client tests
+mini.dmb
+mini.rsc
+mini.rsc.lk
+tools/client_tests/*/skin.dmf

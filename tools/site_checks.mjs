@@ -1,0 +1,224 @@
+// What must work on the site. Run by site_check.mjs: every check opens a page of its own.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const place = 'return [walking.x, walking.y, state.level]', stop = 'return found && found.stops[found.at]';     // the place of the walker, the place where the search went: [level, x, y]
+/** The menu is closed at first. The checks of a wide screen open it to reach its buttons. `at`: what to put in the middle of the view, [x, y, zoom]. */
+const loaded = async (open, hash, { at, ...options } = {}) => {
+  const p = await open(hash, options); await p.until("typeof map !== 'undefined' && map && atlas", 'the map'); if (!options.phone) await p.click('#toggle');
+  if (at) await p.js(`Object.assign(state, { x: (${at[0]} - level.box[0]) * TILE, y: (${at[1]} - level.box[1]) * TILE, zoom: ${at[2]} }); redraw()`); await p.idle(); return p;
+};
+/** Finds tiles for walking checks: `test` gets (level index, x, y, bits of walk_bits() in build.py). */
+const tiles = (p, test) => p.js(`const out = []; map.levels.forEach((l, i) => { for (const key of l.area.keys()) { const x = key % 1000, y = (key - x) / 1000, w = walkAt(l, x, y); if ((${test})(i, x, y, w)) out.push([i, x, y]); } }); return out;`);
+const putAt = (p, i, x, y) => p.js(`if (!walking) startWalk(); moveTo(${i}, ${x}, ${y}, false); redraw();`);
+
+export default {
+  async 'every map draws something'({ open, check }) {
+    const p = await loaded(open, '');
+    const empty = await p.js(`
+      const bad = [], px = new Uint8Array(400 * 300 * 4);
+      for (const m of index) {
+        openMap(m.id); while (!level) await new Promise(r => setTimeout(r, 10));
+        for (let i = 0; i < map.levels.length; i++) {
+          openLevel(i, true); state.light = false; version++; for (let n = 0; n < 300; n++) { draw(); if (canvas.dataset.idle) break; }
+          const w = Math.min(400, canvas.width), h = Math.min(300, canvas.height); gl.readPixels((canvas.width - w) >> 1, (canvas.height - h) >> 1, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          const seen = new Set(); for (let k = 0; k < w * h * 4; k += 4) seen.add(px[k] << 16 | px[k + 1] << 8 | px[k + 2]);
+          if (seen.size < 20 || gl.getError()) bad.push(m.id + ' ' + (i + 1));
+        }
+        for (const l of map.levels) for (const b of l.chunks.values()) if (b.tex) { dropChunk(b); live.delete(b); }
+      }
+      return bad`);
+    check('no empty levels', !empty.length, empty.join(', ')); await p.close();
+  },
+  async 'the list has only the ship and the rotation'({ open, check }) {
+    const p = await loaded(open, ''); await p.click('#current');
+    const titles = await p.js("return [...document.querySelectorAll('#maplist h3')].map(e => e.textContent).join()"); check('two groups', titles === 'Ship,Away sites in rotation', titles);
+    check('every map is in the list', await p.js("return index.length > 1 && document.querySelectorAll('#maplist button').length === index.length"));
+    const odd = await p.js("return index.filter(m => m.id !== 'sierra' && !m.type.startsWith('/datum/map_template/ruin/away_site/')).map(m => m.id).join()"); check('no ruins', !odd, odd); await p.shot('maps'); await p.close();
+  },
+  async 'chances of the away sites'({ open, check }) {
+    const p = await loaded(open, ''), rows = () => p.js("return [...document.querySelectorAll('#maplist h3 ~ h3 ~ button')].map(b => b.querySelector('small')?.textContent || '')"), hint = () => p.js("return document.getElementById('chance').textContent");
+    check('every away site can come up', await p.js("return index.every(m => m.id === 'sierra' ? !m.chance : m.chance.length === 11 && m.chance.every(v => v >= 0 && v <= 100) && Math.max(...m.chance) > 0)")); check('the ship has no chance', await hint() === '');
+    await p.click('#current'); const usual = await rows(); check('every row tells a chance', usual.length > 5 && usual.every(v => /^(<1|\d+)%$/.test(v)), usual.join()); await p.shot('chances');
+    await p.click('#often'); const sorted = (await rows()).map(v => v[0] === '<' ? 0.5 : parseInt(v)); check('the most likely go first', sorted.every((v, i) => !i || v <= sorted[i - 1]), sorted.join());
+    await p.js("document.getElementById('online').focus()"); for (let i = 0; i < 4; i++) await p.key('ArrowLeft'); const empty = await rows(); check('without players some never come up', await p.js("return document.getElementById('players').textContent") === '0' && empty.includes('0%'), empty.join()); await p.shot('chances_empty');
+    await p.js("document.querySelector('#maplist h3 ~ h3 ~ button').click()"); await p.until('level && map', 'an away site'); await p.idle(); check('the open site tells its chance', /^Comes up in \d+% of rounds with 0 players$/.test(await hint()), await hint()); await p.shot('chances_open'); await p.close();
+  },
+  async 'opened as a file'({ open, check }) {
+    const p = await loaded(open, '', { file: true }); check('it is a file', await p.js("return location.protocol === 'file:'")); check('space and the walker are there', await p.until('glx.skyTex && walker', 'space'));
+    await p.click('#levels button:nth-child(1)'); await p.idle(); check('the address follows the deck', await p.js("return location.hash === '#sierra/1'")); await p.close();
+  },
+  async 'mouse: drag, wheel, change the deck'({ open, check }) {
+    const p = await loaded(open, '#sierra/2', { at: [90, 108, 1] });
+    const at = () => p.js('return [state.x, state.y, state.zoom]'), a = await at();
+    await p.mouse('mousePressed', 800, 400); for (let i = 1; i < 6; i++) await p.mouse('mouseMoved', 800 - i * 20, 400); await p.mouse('mouseReleased', 700, 400);
+    const b = await at(); check('dragging moves the map', Math.abs(b[0] - a[0] - 100) < 2, b);
+    await p.go('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 800, y: 400, deltaX: 0, deltaY: -240 }); await p.idle(); check('the wheel zooms', (await at())[2] > 1);
+    const before = await at(); await p.click([800, 400]); await p.idle(); check('a click does nothing', JSON.stringify(await at()) === JSON.stringify(before) && await p.js("return document.getElementById('mark').hidden"));
+    check('the corner tells the tile', /^\d+, \d+$/.test(await p.js("return document.getElementById('coords').textContent")));
+    const tile = await p.js('return [Math.round(state.x / TILE + level.box[0]), Math.round(state.y / TILE + level.box[1])]');
+    await p.click('#levels button:nth-child(3)'); await p.idle();
+    check('the deck changes and the place stays', await p.js(`return state.level === 2 && Math.abs(state.x / TILE + level.box[0] - ${tile[0]}) < 1.5`)); await p.close();
+  },
+  async 'menu'({ open, check }) {
+    const p = await open('#sierra/2'); await p.until("typeof map !== 'undefined' && map && atlas", 'the map'); await p.idle();
+    const shown = () => p.js("return (document.getElementById('panel').offsetWidth > 0) + ' ' + document.getElementById('toggle').getAttribute('aria-expanded')"), place = () => p.at('#toggle').then(String);
+    check('the menu is closed at first', await shown() === 'false false'); const at = await place(); await p.shot('menu_closed');
+    await p.click('#toggle'); check('the button opens it', await shown() === 'true true'); check('and stays in its place', await place() === at); await p.shot('menu_open');
+    await p.js("document.getElementById('panel').scrollTop = 1e6"); check('the button covers nothing when the menu is scrolled', await p.js("const r = document.getElementById('toggle').getBoundingClientRect(), h = document.querySelector('h1').getBoundingClientRect(); return h.top <= r.top && h.bottom >= r.bottom"));
+    await p.click('#toggle'); check('and closes it', await shown() === 'false false'); await p.js("document.getElementById('toggle').focus()"); await p.key('Enter'); check('the keyboard opens it', await shown() === 'true true'); await p.close();
+  },
+  async 'speed'({ open, check }) {
+    const p = await loaded(open, '#sierra/2', { at: [90, 108, 0.4], width: 1920, height: 1080 });
+    const card = await p.js("return gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL || gl.RENDERER)"); console.log('  ' + card);
+    if (/swiftshader|llvmpipe/i.test(card)) return p.close();     // says nothing without a video card
+    const [first, drag, anim] = await p.js(`
+      const px = new Uint8Array(4), sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px), raf = () => new Promise(r => requestAnimationFrame(r)), mid = a => a.sort((p, q) => p - q)[a.length >> 1];
+      const animated = state.anim; state.anim = false; version++; let t = performance.now(); do { draw(); sync(); } while (!canvas.dataset.idle); const first = performance.now() - t;
+      const drag = []; for (let i = 0; i < 60; i++) { state.x += 8; t = performance.now(); draw(); sync(); drag.push(performance.now() - t); await raf(); }
+      state.anim = animated; const anim = []; if (typeof drawLevel === 'function') for (let i = 0; i < 60; i++) { t = performance.now(); draw(); sync(); anim.push(performance.now() - t); await raf(); }
+      return [first, mid(drag), anim.length ? Math.max(...anim) : 0]`);
+    console.log(`  first full view ${first.toFixed(0)} ms, a frame of dragging ${drag.toFixed(1)} ms, the slowest frame with animations ${anim.toFixed(1)} ms`); check('dragging keeps 60 frames per second', drag < 16, drag); await p.close();
+  },
+  async 'pipes and light'({ open, check }) {
+    const p = await loaded(open, '#sierra/3', { at: [131, 124, 1] }), sum = () => p.js('draw(); while (!canvas.dataset.idle) draw(); const b = new Uint8Array(600 * 400 * 4); gl.readPixels(500, 200, 600, 400, gl.RGBA, gl.UNSIGNED_BYTE, b); let s = 0; for (let i = 0; i < b.length; i++) s = (s * 31 + b[i]) | 0; return s');
+    await p.js('state.anim = false'); const game = await sum();
+    await p.click('[data-all="2"]'); const all = await sum(); check('all pipes are shown', all !== game); await p.click('[data-all="0"]'); check('pipes are hidden', ![game, all].includes(await sum()));
+    await p.click('[data-all="1"]'); check('back to the look of the game', await sum() === game);
+    // every row works, and every pipe is in the right one
+    for (const id of [1, 2, 3, 4]) { await p.click(`[name=net${id}][aria-label$="hide"]`); check(`row ${id} hides its things`, await p.js(`return state.modes.join() === [0, 1, 1, 1, 1].with(${id}, 0).join()`)); await p.click(`[name=net${id}][aria-label$="in game"]`); }
+    const wrong = await p.js(`const right = t => /^.obj.(structure.cable|machinery.power.terminal)/.test(t) ? 1 : /^.obj.structure.disposalpipe/.test(t) ? 8 : /\\/(supply|scrubbers)\\b/.test(t) ? 2 : 4, bad = new Set(), seen = new Set(); for (const l of map.levels) for (let i = 0; i < l.atoms.length; i += 6) { const net = l.atoms[i + 5] >> 4, t = map.types[l.atoms[i + 3]]; if (net && !(l.atoms[i + 5] & 8)) { seen.add(net); if (right(t) !== net) bad.add(net + t); } } return seen.size === 4 ? [...bad] : ['groups ' + [...seen]]`);
+    check('every pipe is in its row', !wrong.length, wrong.join(' ')); check('and the look of the game is back', await sum() === game);
+    await p.click('#dim'); check('the rest of the map gets dark', await p.js('return state.dim') && await sum() !== game); await p.click('#dim'); check('and light again', await sum() === game);
+    const black = await p.js("let all = 0, lined = 0; for (const l of map.levels) for (let i = 0; i < l.atoms.length; i += 6) if (/pipe.(simple|manifold).visible.black$/.test(map.types[l.atoms[i + 3]]) && !(l.atoms[i + 5] & 3)) { all++; if (l.whole.has(i)) lined++; } return [all, lined]");
+    check('black pipes have a line around them', black[0] > 20 && black[0] === black[1], black);
+    // chunks with the line have double resolution, so half a pixel is one there
+    const wide = await p.js(`document.querySelector('[data-all="2"]').click(); do draw(); while (!canvas.dataset.idle); const out = {}; for (const c of level.chunks.values()) if (c.tex && c.version === version && c.fine === 2) {
+      const n = c.side, b = new Uint8Array(n * n * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, glx.chunkFbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, c.tex, 0); gl.readPixels(0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, b); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      let k = 0; for (let i = 0; i < n * n; i++) if (b[i * 4] === 204 && b[i * 4 + 1] === 209 && b[i * 4 + 2] === 219) k++; else if (k) { out[k] = (out[k] || 0) + 1; k = 0; } } return out`);
+    check('the line is half a pixel wide', wide[1] > 100 && wide[1] > 20 * (wide[2] || 0), JSON.stringify(wide)); await p.click('[data-all="1"]'); check('and it is gone in the look of the game', await sum() === game);
+    await p.click('#light'); check('the light turns off', await sum() !== game); await p.click('#light'); check('and on again', await sum() === game); await p.close();
+  },
+  async 'a reload brings back the usual look'({ open, check, wait }) {
+    // everything that a visitor can change and what the page shows about it
+    const look = p => p.js(`const { map, level, x, y, zoom, light, lamps, dim, zones, anim, modes } = state; return JSON.stringify({ map, level, x, y, zoom, light, lamps, dim, zones, anim, modes, inputs: [...document.querySelectorAll('#panel input')].map(e => /checkbox|radio/.test(e.type) ? e.checked : e.value) })`);
+    const reload = async p => { await p.js('window.old = true'); await p.go('Page.reload'); await wait(300); await p.until("!window.old && typeof map !== 'undefined' && map && atlas", 'the map'); await p.idle(); };
+    const p = await open('#sierra/3'); await p.until("typeof map !== 'undefined' && map && atlas", 'the map'); await p.idle(); const usual = await look(p);
+    await p.click('#toggle'); await p.click('#current'); await p.click('#often'); await p.js("document.getElementById('online').focus()"); await p.key('ArrowRight'); await p.click('#current'); for (const b of ['#lamps', '#light', '#anim', '#zones', '[data-all="2"]', '#dim']) await p.click(b); await p.click('#search'); await p.type('sleeper'); await p.click('#results button'); await p.idle();
+    const now = JSON.parse(await look(p)), was = JSON.parse(usual), same = ['x', 'y', 'zoom', 'light', 'lamps', 'dim', 'zones', 'anim', 'modes', 'inputs'].filter(k => JSON.stringify(now[k]) === JSON.stringify(was[k])); check('everything is changed', !same.length, same.join());
+    await p.click('#levels button:nth-child(3)'); await p.idle(); const hash = await p.js('return location.hash'); check('the address has only the map and the deck', hash === '#sierra/3', hash);
+    await reload(p); const after = await look(p); check('the same deck with the usual look', after === usual, `${after} ${usual}`); await p.close();
+    for (const [hash, want] of [['', '#sierra/2'], ['#sierra/9', '#sierra/2'], ['#nothing/1', '#sierra/2'], ['#verne/1', '#verne/1'], ['#sierra/3/131/124/1/00222200', '#sierra/3']]) {
+      const p = await open(hash); await p.until("typeof map !== 'undefined' && map && atlas", 'the map'); await p.idle(); const got = await p.js('return location.hash'); check(`${hash || 'no address'} opens ${want}`, got === want && await p.js('return state.light && state.lamps && state.modes.join() === "0,1,1,1,1"'), got); await p.close();
+    }
+  },
+  async 'joined pipes'({ open, check }) {
+    // between the tiles 120, 121 and 122 the game draws the ends of this cyan pipe as going under the floor
+    const p = await loaded(open, '#sierra/3', { at: [121.5, 132.5, 1] }); await p.click('#light'); await p.click('[data-all="2"]'); await p.js('state.anim = false');
+    const gaps = await p.js(`draw(); while (!canvas.dataset.idle) draw(); const out = []; for (const x of [121, 122]) {
+      const left = Math.round(canvas.width / 2 + (x - 121.5) * TILE), low = Math.round(canvas.height / 2 - TILE / 2), b = new Uint8Array(12 * TILE * 4); gl.readPixels(left - 6, low, 12, TILE, gl.RGBA, gl.UNSIGNED_BYTE, b);
+      let best = 0; for (let y = 0; y < TILE; y++) { let n = 0; for (let k = 0; k < 12; k++) { const at = (y * 12 + k) * 4; n += b[at] < 60 && b[at + 1] > 110 && b[at + 2] > 110; } best = Math.max(best, n); } out.push(12 - best); } return out`);
+    check('a pipe under the floor has no gaps', gaps.join() === '0,0', gaps); await p.shot('pipes'); await p.close();
+  },
+  async 'machines on the pipes'({ open, check }) {
+    const p = await loaded(open, '#sierra/3', { at: [132, 128, 1] });
+    // every kind of a machine: how many there are, in which rows they are, how many get a connection when the row shows all
+    const kinds = await p.js(`const out = {}; for (const l of map.levels) for (let i = 0; i < l.atoms.length; i += 6) { const t = map.types[l.atoms[i + 3]], f = l.atoms[i + 5]; if (f & 3 || !/^.obj.machinery.(atmospherics|meter)/.test(t) || /atmospherics.pipe/.test(t)) continue;
+      const k = t.split('/').slice(3, 6).filter(s => s !== 'atmospherics').slice(0, 2).join(' '), o = out[k] ||= { n: 0, rows: {}, joined: 0 }, now = map.looks[l.atoms[i + 2]].length, whole = map.looks[l.whole.get(i) ?? l.atoms[i + 2]].length; o.n++; o.rows[f >> 4] = (o.rows[f >> 4] || 0) + 1; if (whole > now) o.joined++; } return out`);
+    console.log('  ' + Object.entries(kinds).map(([k, o]) => `${k} ${JSON.stringify(o.rows)}`).join(', '));
+    check('every machine is in a row', Object.values(kinds).every(o => !o.rows[0]) && ['binary pump', 'omni filter', 'omni mixer', 'portables_connector', 'valve', 'meter', 'unary vent_pump', 'unary vent_scrubber'].every(k => Object.keys(kinds).some(n => n.startsWith(k))), Object.keys(kinds).join(', '));
+    // an airlock has its vents on other pipes, so only the usual ones are counted
+    const vents = await p.js(`const out = {}; for (const l of map.levels) for (let i = 0; i < l.atoms.length; i += 6) { const k = map.types[l.atoms[i + 3]].match(/(vent_pump|vent_scrubber).on$/)?.[1], f = l.atoms[i + 5]; if (!k || f & 3) continue;
+      const o = out[k] ||= { n: 0, air: 0, joined: 0 }; o.n++; if (f >> 4 === 2) o.air++; if (map.looks[l.whole.get(i) ?? l.atoms[i + 2]].length > map.looks[l.atoms[i + 2]].length) o.joined++; } return out`);
+    for (const [k, o] of Object.entries(vents)) check(`${k}: in the row of supply and scrubbers, with a connection`, o.n > 100 && o.air > o.n * 0.9 && o.joined > o.n * 0.9, JSON.stringify(o));
+    // the row shows and hides the vents with their pipes, the other rows leave them alone; only vents that nothing stands on
+    const looks = await p.js(`state.anim = state.light = false; openLevel(1, false); state.zoom = 1; const l = level, spots = []; for (let i = 0; i < l.atoms.length; i += 6) if (/vent_pump.on$/.test(map.types[l.atoms[i + 3]]) && l.atoms[i + 5] >> 4 === 2 && !(l.atoms[i + 5] & 3) && l.tiles.get(l.atoms[i + 1] * 1000 + l.atoms[i]).every(k => k === i || /^.(turf|obj.(floor_)?decal)/.test(map.types[l.atoms[k + 3]]) || l.atoms[k + 5] & 1)) spots.push([l.atoms[i], l.atoms[i + 1]]);
+      const look = (x, y, air, other) => { state.modes = [0, 1, air, other, 1]; state.x = (x - l.box[0] + .5) * TILE; state.y = (y - l.box[1] + .5) * TILE; version++; do draw(); while (!canvas.dataset.idle); const b = new Uint8Array(TILE * TILE * 4); gl.readPixels((canvas.width - TILE) >> 1, (canvas.height - TILE) >> 1, TILE, TILE, gl.RGBA, gl.UNSIGNED_BYTE, b); return b.join(); };
+      const n = { all: 0, shown: 0, hidden: 0, touched: 0 }; for (const [x, y] of spots.slice(0, 12)) { const game = look(x, y, 1, 1); n.all++; n.shown += look(x, y, 2, 1) !== game; n.hidden += look(x, y, 0, 1) !== game; n.touched += look(x, y, 1, 0) !== game; } return n`);
+    check('the row shows and hides its vents, other pipes do not touch them', looks.all === 12 && looks.shown === 12 && looks.hidden === 12 && !looks.touched, JSON.stringify(looks)); await p.close();
+  },
+  async 'lamps'({ open, check }) {
+    const p = await loaded(open, '#sierra/2', { at: [75, 112, 1] });
+    // how bright the view is, and how much light and how many different lamps the level has
+    const sum = () => p.js('state.anim = false; draw(); while (!canvas.dataset.idle) draw(); const b = new Uint8Array(600 * 600 * 4); gl.readPixels(500, 100, 600, 600, gl.RGBA, gl.UNSIGNED_BYTE, b); let s = 0; for (let i = 0; i < b.length; i++) if (i % 4 < 3) s += b[i]; return s / b.length');
+    check('all lamps are on at first', await p.js("return state.lamps && document.getElementById('lamps').checked")); const on = await sum(); await p.shot('lamps_on');
+    await p.click('#lamps'); const off = await sum(); await p.shot('lamps_off'); check('the light goes down with the lamps', off < on * 0.8, `${on} ${off}`); check('lamps look different', await p.js('return level.swap.length > 50'));
+    await p.click('#lamps'); check('back on', Math.abs(await sum() - on) < 0.01); await p.click('#light'); check('without the light the switch does nothing and is off', await p.js("return document.getElementById('lamps').disabled")); await p.click('#light');
+    const dark = await p.js(`let n = 0; for (const l of map.levels) for (let i = 0; i < l.atoms.length; i += 6) if (/^\\/obj\\/machinery\\/light(\\/|$)/.test(map.types[l.atoms[i + 3]]) && !map.looks[l.atoms[i + 2]].some(k => map.order[map.prims[k * 7 + 5]][0] === PLANE_LAMPS)) n++; return n`);
+    check('every lamp of the Sierra is on', dark === 0, dark); await p.close();
+  },
+  async 'zones'({ open, check }) {
+    const p = await loaded(open, '#sierra/2', { at: [78, 96, 0.6] }), names = () => p.js("return [...document.querySelectorAll('#names span:not([hidden])')].map(e => e.textContent.replace(/[\\n\u00a0]/g, ' '))");
+    const pixel = "draw(); const b = new Uint8Array(4); gl.readPixels(900, 400, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, b); return b.join()"; await p.js('state.anim = false'); const plain = await p.js(pixel);
+    check('zones are off at first', !(await names()).length); await p.click('#zones'); await p.idle(); const seen = await names(); check('names of the zones are on the map', seen.includes('Living - Dormitory') && seen.length > 10, seen.join('; ')); check('zones have a colour', await p.js(pixel) !== plain); await p.shot('zones');
+    await p.go('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 800, y: 400 }); check('the corner tells the zone', /^\d+, \d+ · \S/.test(await p.js("return document.getElementById('coords').textContent")));
+    check('zones that touch have different colours', await p.js(`return index.length && map.levels.every(l => { const z = zonesOf(map, l), W = l.w, d = new Uint8Array(W * l.h * 4), f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, z.tex, 0); gl.readPixels(0, 0, W, l.h, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f);
+      let bad = 0; for (let i = 0; i < W * l.h; i++) for (const j of [(i + 1) % W ? i + 1 : i, i + W]) if (j < W * l.h && d[i * 4 + 3] && d[j * 4 + 3] && (d[i * 4] !== d[j * 4] || d[i * 4 + 1] !== d[j * 4 + 1]) && d[i * 4 + 2] === d[j * 4 + 2]) bad++; return !bad; })`));
+    check('names stay inside of their zones', await p.js(`return map.levels.every(l => zonesOf(map, l).names.every(n => { const at = l.area.get((Math.floor(n.y) + l.box[1]) * 1000 + Math.floor(n.x) + l.box[0]); return at !== undefined && map.text[at].replace(/ /g, '').includes(n.text.replace(/[\\s\u00a0]/g, '')); }))`));
+    await p.click('#levels button:nth-child(4)'); await p.idle(); check('other decks have zones too', (await names()).length > 5);
+    await p.click('#walk'); await p.until('walking', 'walking'); await p.idle(); check('names are hidden in the walk, the corner tells the zone', !(await names()).length && / · /.test(await p.js("return document.getElementById('coords').textContent"))); await p.key('Escape'); await p.idle();
+    await p.click('#zones'); await p.idle(); check('zones turn off', !(await names()).length); await p.js("openMap(index.find(m => m.group === 'away').id)"); await p.until('level', 'an away site'); await p.close();
+  },
+  async 'animations move and stop'({ open, check, wait }) {
+    const p = await loaded(open, '#sierra/2', { at: [90, 108, 1] });
+    const n = await p.js('let n = 0; const f = drawChunk; drawChunk = (...a) => { n++; f(...a); }; await new Promise(r => setTimeout(r, 1500)); return n'); check('animated chunks are drawn again', n > 5, n);
+    await p.js("document.getElementById('anim').scrollIntoView()"); await p.click('#anim'); await wait(200); await p.idle();
+    const still = await p.js('let n = 0; const f = drawChunk; drawChunk = (...a) => { n++; f(...a); }; await new Promise(r => setTimeout(r, 800)); return n'); check('nothing moves with animation off', still === 0, still); await p.close();
+    const calm = await open(''); await calm.go('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }); await calm.go('Page.reload'); await wait(500); await calm.until('map && atlas', 'the map');
+    check('less motion in the system turns animation off', await calm.js("return !state.anim && !document.getElementById('anim').checked")); await calm.close();
+  },
+  async 'search with the mouse and the keyboard'({ open, check }) {
+    const p = await loaded(open, '#sierra/2', { at: [90, 108, 1] });
+    await p.click('#search'); await p.type('sleeper'); check('there are results', await p.js("return document.querySelectorAll('#results button').length > 0"));
+    await p.click('#results button'); await p.idle(); const first = await p.js(stop);
+    check('the view goes to the thing', await p.js(`const [i, x, y] = found.stops[found.at]; return i === state.level && level.tiles.get(y * 1000 + x).some(i => /sleeper/i.test(map.text[level.atoms[i + 4]] + map.types[level.atoms[i + 3]]))`)); check('found things are framed', await p.js("return document.querySelectorAll('#finds i').length > 0"));
+    await p.shot('search'); await p.click('#results button'); await p.idle(); check('the second click goes on', JSON.stringify(await p.js(stop)) !== JSON.stringify(first)); check('the place is marked', await p.js("return !document.getElementById('mark').hidden"));
+    await p.js("document.getElementById('search').value = ''; document.getElementById('search').focus()"); await p.type('Bridge - Entrance'); await p.key('Enter'); await p.idle();
+    check('Enter opens the first result, an area', await p.js("const [, x, y] = found.stops[found.at]; return /Bridge - Entrance/.test(map.text[level.area.get(y * 1000 + x)])"));
+    await p.key('Tab'); check('Tab reaches the results', await p.js("return !!document.activeElement.closest('#results')")); await p.js("document.getElementById('search').value = 'qqqq'; fillSearch()"); check('no results are explained', await p.js("return document.getElementById('found').textContent.length > 0")); await p.idle(); check('and the mark goes away', await p.js("return document.getElementById('mark').hidden")); await p.close();
+  },
+  async 'walk with keys'({ open, check, wait }) {
+    const p = await loaded(open, '#sierra/2', { at: [88, 104, 1] });
+    await p.click('#walk'); await p.until('walking', 'walking'); await p.idle();
+    const a = await p.js(place); await p.key('d', 'KeyD', { hold: 900 }); await wait(300); const b = await p.js(place);
+    check('the lit corridor is visible', await p.js('draw(); const b = new Uint8Array(200 * 200 * 4); gl.readPixels(700, 300, 200, 200, gl.RGBA, gl.UNSIGNED_BYTE, b); let n = 0; for (let i = 0; i < b.length; i += 4) n += b[i] + b[i + 1] + b[i + 2] > 60; return n > 4000'));
+    check('steps to the right', b[0] > a[0] && b[1] === a[1], JSON.stringify([a, b])); await p.idle(); await p.shot('walk');
+    // a wall stops the walker
+    const [w] = await tiles(p, '(i, x, y, w) => i === 1 && canStand(map.levels[i], x, y) && walkAt(map.levels[i], x, y + 1) & W_BLOCKED && !(w >> 8)'); await putAt(p, ...w); await p.key('ArrowUp', 'ArrowUp', { hold: 300 }); await wait(250);
+    check('a wall stops the walker', JSON.stringify(await p.js(place)) === JSON.stringify([w[1], w[2], w[0]]), await p.js(place));
+    // a door lets through
+    const [d] = await tiles(p, '(i, x, y, w) => i === 1 && w & W_DOOR && !(w >> 8) && !(w & W_BLOCKED) && canStand(map.levels[i], x - 1, y) && canStand(map.levels[i], x + 1, y) && !(walkAt(map.levels[i], x - 1, y) >> 8) && !(walkAt(map.levels[i], x + 1, y) >> 8)');
+    await putAt(p, d[0], d[1] - 1, d[2]); await p.js('stepTo(4); stepTo(4)'); check('a door lets through', (await p.js(place))[0] === d[1] + 1, await p.js(place));
+    check('a closed door hides what is behind it', await p.js(`moveTo(${d[0]}, ${d[1] - 1}, ${d[2]}, false); const n = 2 * SIGHT + 1; return !(walkAt(level, ${d[1]}, ${d[2]}) & W_OPAQUE) || !walking.sight[SIGHT * n + SIGHT + 2]`));
+    await p.js('moveTo(2, walking.x, walking.y, false)'); check('the address follows the walker', await p.js("return location.hash === '#sierra/3'"));
+    await p.key('Escape'); check('Esc ends the walk', await p.js('return !walking')); await p.close();
+  },
+  async 'walk between decks'({ open, check, site }) {
+    const index = JSON.parse(readFileSync(join(site, 'maps.js'), 'utf8').slice(13, -3));
+    for (const m of index.filter(m => m.id === 'sierra' || (m.levels.length > 1 && ['farfleet', 'hand', 'verne'].includes(m.id)))) {
+      const p = await loaded(open, '#' + m.id), stairs = await tiles(p, '(i, x, y, w) => w & W_STAIRS && above(i) >= 0'), ladders = await tiles(p, '(i, x, y, w) => w & W_LADDER && above(i) >= 0 && walkAt(map.levels[above(i)], x, y) & W_LADDER');
+      let up = 0, down = 0;
+      for (const [i, x, y] of stairs) {
+        await putAt(p, i, x, y); const dir = await p.js(`return walkAt(level, ${x}, ${y}) >> 12`); if (await p.js(`return stepTo(${dir})`) && (await p.js(place))[2] === i - 1) up++;
+        if (await p.js(`return stepTo(BACK[${dir}])`) && (await p.js(place))[2] === i) down++;
+      }
+      check(`${m.id}: stairs lead up`, up === stairs.length, `${up} of ${stairs.length}`); check(`${m.id}: and down again`, down === stairs.length, `${down} of ${stairs.length}`);
+      let climbs = 0; for (const [i, x, y] of ladders) { await putAt(p, i, x, y); await p.js('climb(true)'); if ((await p.js(place))[2] === i - 1) climbs++; await p.js('climb(false)'); }
+      check(`${m.id}: ladders`, climbs === ladders.length, `${climbs} of ${ladders.length}`); console.log(`  ${m.id}: stairs ${stairs.length}, ladders ${ladders.length}`);
+      if (ladders.length) {
+        const [i, x, y] = ladders[0]; await putAt(p, i, x, y); await p.click('#climbup'); const up = (await p.js(place))[2]; await p.key('PageDown'); const down = (await p.js(place))[2];
+        check(`${m.id}: the ladder button and PageDown`, up === i - 1 && down === i, `${i} ${up} ${down}`);
+      }
+      if (stairs.length + ladders.length) { const [i, x, y] = stairs[0] || ladders[0]; await putAt(p, i, x, y); await p.idle(); await p.shot('walk_' + m.id); } await p.close();
+    }
+  },
+  async 'phone'({ open, check, wait }) {
+    const p = await loaded(open, '#sierra/2', { at: [88, 104, 1], width: 390, height: 844, phone: true });
+    check('the panel is closed', await p.js("return document.body.classList.contains('closed')")); await p.click('#toggle'); await p.click('#search'); await p.type('chapel'); await p.shot('phone_search');
+    await p.click('#results button'); await p.idle(); check('a found place opens and the panel closes', await p.js("return !!found && document.body.classList.contains('closed')")); await p.shot('phone_found');
+    await p.click('#toggle'); await p.click('#walk'); await p.until('walking', 'walking'); await putAt(p, 1, 88, 104); await p.idle(); const a = await p.js(place);
+    await p.go('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 330, y: 422 }] }); await wait(900); await p.go('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await wait(300);
+    const b = await p.js(place); check('a finger leads the walker', b[0] !== a[0] || b[1] !== a[1], JSON.stringify([a, b])); await p.idle(); await p.shot('phone_walk');
+    check('nothing is wider than the screen', await p.js('return document.documentElement.scrollWidth <= innerWidth')); await p.close();
+  },
+};

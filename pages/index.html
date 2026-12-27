@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SierraBay12 Maps</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="closed">
+<canvas id="view" tabindex="0" aria-label="Map. Drag to move it, use the wheel to zoom"></canvas>
+<div id="names" aria-hidden="true"></div>
+<div id="finds" aria-hidden="true"></div>
+<div id="mark" hidden></div>
+<p id="message" role="status">Loading the map…</p>
+<button id="toggle" type="button" aria-expanded="false" aria-controls="panel" aria-label="Menu" title="Menu"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M1 3.5h16M1 9h16M1 14.5h16"/></svg></button>
+<aside id="panel">
+  <h1>SierraBay12 Maps</h1>
+  <section>
+    <label class="field" for="filter">Map</label>
+    <button id="current" type="button" aria-expanded="false" aria-controls="maps"></button>
+    <div id="maps" hidden>
+      <input id="filter" type="search" placeholder="Map name" autocomplete="off">
+      <div id="odds">
+        <label for="online">Chance in a round with <output id="players" for="online"></output> players</label>
+        <input id="online" type="range" min="0" max="100" step="10" value="40" autocomplete="off">
+        <label class="check"><input type="checkbox" id="often" autocomplete="off"> Most likely first</label>
+      </div>
+      <div id="maplist"></div>
+    </div>
+    <p id="chance" class="hint"></p>
+    <div id="levels" role="group" aria-label="Deck"></div>
+    <button id="walk" type="button" aria-pressed="false">Walk around</button>
+    <p id="walkhelp" class="hint">Move with the arrow keys or WASD. With a mouse or a finger, press and hold the side to go to. Esc stops the walk.</p>
+  </section>
+  <section>
+    <label class="field" for="search">Find an object or an area</label>
+    <input id="search" type="search" placeholder="For example, sleeper or Bridge" autocomplete="off">
+    <p id="found" class="hint" role="status"></p>
+    <div id="results"></div>
+  </section>
+  <section>
+    <label class="check" title="Places without light are dark, as in the game. When this is off, the whole map is evenly lit"><input type="checkbox" id="light" checked> Darkness</label>
+    <label class="check" title="All lamps are on, even where the light is off or there is no power at the start of a round"><input type="checkbox" id="lamps" checked> Lights on</label>
+    <p id="dark" class="hint" role="status" hidden></p>
+    <label class="check"><input type="checkbox" id="anim" checked> Animation</label>
+    <label class="check"><input type="checkbox" id="zones"> Areas</label>
+    <p id="nozones" class="hint" role="status" hidden>This level has no areas, only Space.</p>
+  </section>
+  <section>
+    <h2>Pipes and cables</h2>
+    <table id="nets">
+      <thead><tr><td></td>
+        <th scope="col"><button type="button" data-all="0" title="Hide everything">Hide</button></th>
+        <th scope="col"><button type="button" data-all="1" title="As in the game: only what the floor does not cover">In game</button></th>
+        <th scope="col"><button type="button" data-all="2" title="Show everything, also what is under the floor">All</button></th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+    <label class="check"><input type="checkbox" id="dim"> Dim the rest of the map</label>
+  </section>
+  <footer>
+    <p>The maps look as they do in the running game<span id="about"></span>.</p>
+    <p>Maps and code: <a href="https://github.com/SierraBay/SierraBay12">SierraBay12</a>, <a href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0</a>. Sprites: <a href="https://creativecommons.org/licenses/by-sa/3.0/deed.en">CC BY-SA 3.0</a> unless stated otherwise.</p>
+  </footer>
+</aside>
+<div id="climb"><button id="climbup" type="button" hidden>Climb up</button><button id="climbdown" type="button" hidden>Climb down</button></div>
+<output id="coords"></output>
+<script src="render.js"></script>
+<script src="walk.js"></script>
+<script src="zones.js"></script>
+<script src="app.js"></script>
+<script src="maps.js"></script>
+<script src="about.js" async></script>
+<script src="walker.js" async></script>
+<script src="sky.js" async></script>
+<script src="atlas.js" async></script>
+</body>
+</html>
