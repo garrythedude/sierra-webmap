@@ -160,7 +160,7 @@ def site_shots(o, kind):
     server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Handler, directory=site))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     profile = tempfile.mkdtemp(prefix='webmap_edge_')
-    edge = subprocess.Popen([EDGE, '--headless=new', f'--user-data-dir={profile}', '--no-first-run', '--window-size=1400,1000', f'http://127.0.0.1:{server.server_port}/shots.html'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    edge = subprocess.Popen([EDGE, '--headless=new', '--disable-features=msWindowTabManagerPublic', f'--user-data-dir={profile}', '--no-first-run', '--window-size=1400,1000', f'http://127.0.0.1:{server.server_port}/shots.html'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         if not done.wait(180):
             sys.exit(f'the site did not draw the places: {notes}')

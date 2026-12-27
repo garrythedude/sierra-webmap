@@ -24,7 +24,9 @@ await new Promise(r => server.once('listening', r));
 const home = `http://127.0.0.1:${server.address().port}/`;
 
 const profile = mkdtempSync(join(tmpdir(), 'webmap_check_'));
-const browser = spawn(edge, ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--enable-unsafe-swiftshader', ...(process.env.BROWSER_ARGS || '').split(' ').filter(Boolean), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+// without the feature Edge tells Windows about every page, and it stays in Alt+Tab as an empty window after the browser is gone
+const browser = spawn(edge, ['--headless=new', '--disable-features=msWindowTabManagerPublic', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--enable-unsafe-swiftshader', ...(process.env.BROWSER_ARGS || '').split(' ').filter(Boolean), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+const gone = new Promise(r => browser.once('exit', r));
 const address = await new Promise((ok, no) => { let t = ''; browser.stderr.on('data', d => { t += d; const m = t.match(/ws:\/\/\S+/); if (m) ok(m[0]); }); setTimeout(() => no(new Error('no browser: ' + t)), 20000); });
 for (const s of ['SIGINT', 'SIGTERM', 'exit']) process.on(s, () => { browser.kill(); if (s !== 'exit') process.exit(1); });
 const socket = new WebSocket(address); await new Promise(r => socket.addEventListener('open', r));
@@ -79,7 +81,7 @@ try {
     console.log(`  ${((Date.now() - t) / 1000).toFixed(1)} s`);
   }
 } finally {
-  await call('Browser.close').catch(() => {}); browser.kill(); server.close(); await wait(500);
+  call('Browser.close').catch(() => {}); await Promise.race([gone, wait(5000)]); browser.kill(); server.close();     // a killed browser leaves its profile behind
   try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch { /* the browser still holds its files */ }
 }
 console.log(problems.length ? `FAILED ${problems.length}, passed ${passed}` : `all ${passed} checks passed`, `in ${((Date.now() - started) / 1000).toFixed(0)} s`);
