@@ -219,6 +219,7 @@ function buildPanel() {
   $('anim').onchange = e => { state.anim = e.target.checked; redraw(); };
   $('zones').onchange = e => { state.zones = e.target.checked; showNotes(); showPlace(); redraw(); };
   $('toggle').onclick = () => { const c = document.body.classList.toggle('closed'); $('toggle').setAttribute('aria-expanded', !c); redraw(); };
+  if (innerWidth >= 700) $('toggle').click();     // on a phone the menu would cover the map
   $('current').onclick = () => { const h = $('maps').hidden = !$('maps').hidden; $('current').setAttribute('aria-expanded', !h); if (!h) { $('filter').value = ''; fillMaps(); $('filter').focus(); } };
   $('filter').oninput = $('online').oninput = $('often').onchange = fillMaps;
   $('search').oninput = fillSearch;

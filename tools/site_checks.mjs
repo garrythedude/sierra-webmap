@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const place = 'return [walking.x, walking.y, state.level]', stop = 'return found && found.stops[found.at]';     // the place of the walker, the place where the search went: [level, x, y]
-/** The menu is closed at first. The checks of a wide screen open it to reach its buttons. `at`: what to put in the middle of the view, [x, y, zoom]. */
+/** `at`: what to put in the middle of the view, [x, y, zoom]. */
 const loaded = async (open, hash, { at, ...options } = {}) => {
-  const p = await open(hash, options); await p.until("typeof map !== 'undefined' && map && atlas", 'the map'); if (!options.phone) await p.click('#toggle');
+  const p = await open(hash, options); await p.until("typeof map !== 'undefined' && map && atlas", 'the map');
   if (at) await p.js(`Object.assign(state, { x: (${at[0]} - level.box[0]) * TILE, y: (${at[1]} - level.box[1]) * TILE, zoom: ${at[2]} }); redraw()`); await p.idle(); return p;
 };
 /** Finds tiles for walking checks: `test` gets (level index, x, y, bits of walk_bits() in build.py). */
@@ -63,10 +63,10 @@ export default {
   async 'menu'({ open, check }) {
     const p = await open('#sierra/2'); await p.until("typeof map !== 'undefined' && map && atlas", 'the map'); await p.idle();
     const shown = () => p.js("return (document.getElementById('panel').offsetWidth > 0) + ' ' + document.getElementById('toggle').getAttribute('aria-expanded')"), place = () => p.at('#toggle').then(String);
-    check('the menu is closed at first', await shown() === 'false false'); const at = await place(); await p.shot('menu_closed');
-    await p.click('#toggle'); check('the button opens it', await shown() === 'true true'); check('and stays in its place', await place() === at); await p.shot('menu_open');
+    check('the menu is open at first', await shown() === 'true true'); const at = await place(); await p.shot('menu_open');
+    check('and covers nothing of the map', await p.js("return innerWidth / 2 - state.x * state.zoom >= document.getElementById('panel').offsetWidth"));
     await p.js("document.getElementById('panel').scrollTop = 1e6"); check('the button covers nothing when the menu is scrolled', await p.js("const r = document.getElementById('toggle').getBoundingClientRect(), h = document.querySelector('h1').getBoundingClientRect(); return h.top <= r.top && h.bottom >= r.bottom"));
-    await p.click('#toggle'); check('and closes it', await shown() === 'false false'); await p.js("document.getElementById('toggle').focus()"); await p.key('Enter'); check('the keyboard opens it', await shown() === 'true true'); await p.close();
+    await p.click('#toggle'); check('the button closes it', await shown() === 'false false'); check('and stays in its place', await place() === at); await p.shot('menu_closed'); await p.js("document.getElementById('toggle').focus()"); await p.key('Enter'); check('the keyboard opens it', await shown() === 'true true'); await p.close();
   },
   async 'speed'({ open, check }) {
     const p = await loaded(open, '#sierra/2', { at: [90, 108, 0.4], width: 1920, height: 1080 });
@@ -104,7 +104,7 @@ export default {
     const look = p => p.js(`const { map, level, x, y, zoom, light, lamps, dim, zones, anim, modes } = state; return JSON.stringify({ map, level, x, y, zoom, light, lamps, dim, zones, anim, modes, inputs: [...document.querySelectorAll('#panel input')].map(e => /checkbox|radio/.test(e.type) ? e.checked : e.value) })`);
     const reload = async p => { await p.js('window.old = true'); await p.go('Page.reload'); await wait(300); await p.until("!window.old && typeof map !== 'undefined' && map && atlas", 'the map'); await p.idle(); };
     const p = await open('#sierra/3'); await p.until("typeof map !== 'undefined' && map && atlas", 'the map'); await p.idle(); const usual = await look(p);
-    await p.click('#toggle'); await p.click('#current'); await p.click('#often'); await p.js("document.getElementById('online').focus()"); await p.key('ArrowRight'); await p.click('#current'); for (const b of ['#lamps', '#light', '#anim', '#zones', '[data-all="2"]', '#dim']) await p.click(b); await p.click('#search'); await p.type('sleeper'); await p.click('#results button'); await p.idle();
+    await p.click('#current'); await p.click('#often'); await p.js("document.getElementById('online').focus()"); await p.key('ArrowRight'); await p.click('#current'); for (const b of ['#lamps', '#light', '#anim', '#zones', '[data-all="2"]', '#dim']) await p.click(b); await p.click('#search'); await p.type('sleeper'); await p.click('#results button'); await p.idle();
     const now = JSON.parse(await look(p)), was = JSON.parse(usual), same = ['x', 'y', 'zoom', 'light', 'lamps', 'dim', 'zones', 'anim', 'modes', 'inputs'].filter(k => JSON.stringify(now[k]) === JSON.stringify(was[k])); check('everything is changed', !same.length, same.join());
     await p.click('#levels button:nth-child(3)'); await p.idle(); const hash = await p.js('return location.hash'); check('the address has only the map and the deck', hash === '#sierra/3', hash);
     await reload(p); const after = await look(p); check('the same deck with the usual look', after === usual, `${after} ${usual}`); await p.close();
@@ -214,7 +214,7 @@ export default {
   },
   async 'phone'({ open, check, wait }) {
     const p = await loaded(open, '#sierra/2', { at: [88, 104, 1], width: 390, height: 844, phone: true });
-    check('the panel is closed', await p.js("return document.body.classList.contains('closed')")); await p.click('#toggle'); await p.click('#search'); await p.type('chapel'); await p.shot('phone_search');
+    check('the menu is closed at first', await p.js("return document.body.classList.contains('closed')")); await p.click('#toggle'); await p.click('#search'); await p.type('chapel'); await p.shot('phone_search');
     await p.click('#results button'); await p.idle(); check('a found place opens and the panel closes', await p.js("return !!found && document.body.classList.contains('closed')")); await p.shot('phone_found');
     await p.click('#toggle'); await p.click('#walk'); await p.until('walking', 'walking'); await putAt(p, 1, 88, 104); await p.idle(); const a = await p.js(place);
     await p.go('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 330, y: 422 }] }); await wait(900); await p.go('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await wait(300);
