@@ -205,6 +205,13 @@ var/global/list/wd_count = list("maptext" = 0, "vis_contents" = 0, "particles" =
 			if(!seen[N])
 				. |= wd_joined(N, seen)
 
+/// Whether a door opens or closes now. For this second the game plays an animation over the door, and the door under it has the sign of a missing picture.
+/proc/wd_doors_move()
+	for(var/obj/machinery/door/D in world)
+		if(D.loc && D.operating == DOOR_OPERATING_YES)
+			return TRUE
+	return FALSE
+
 /datum/unit_test/webdump
 	name = "WEBDUMP"
 	async = TRUE
@@ -230,6 +237,9 @@ var/global/list/wd_count = list("maptext" = 0, "vis_contents" = 0, "particles" =
 	if(world.time < ready_at)
 		return 0
 	if(!lit_at)
+		if(world.time < ready_at + 30 SECONDS && wd_doors_move())
+			return 0
+		log_unit_test("WEBDUMP waited [(world.time - ready_at) / 10] s for the doors")
 		write_all()
 		if(world.params["lamps"] != "0")
 			log_unit_test("WEBDUMP lamps turned on: [wd_turn_on()]")
