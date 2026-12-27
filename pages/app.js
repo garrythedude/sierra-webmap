@@ -37,7 +37,6 @@ function prepareLook(m) {
   m.rank = new Int32Array(ranks.length); ranks.forEach((o, r) => { m.rank[o] = r; });
 }
 function prepare(m) {
-  prepareLook(m);
   // the shade of a deck two or more floors below has no flag of a shade
   const copy = m.types.map(t => t.startsWith('/atom/movable/openspace/')), black = m.looks.map(l => { const c = l.length && m.colors[m.prims[l[0] * 7 + 4]]; return !!c && c[15] + c[19] < 1 && c.every((v, i) => i % 4 === 3 || !v); });
   m.isShade = (type, look) => copy[type] && black[look];
@@ -45,18 +44,15 @@ function prepare(m) {
     const [x0, y0, x1, y1] = l.box, w = x1 - x0 + 1, h = y1 - y0 + 1;
     l.w = w; l.h = h; l.chunks = new Map(); l.tiles = new Map(); l.area = new Map();
     const full = l.full = bytes(l.full);
-    l.fullTex = texture(gl.NEAREST, w, h, gl.R8, gl.RED, gl.UNSIGNED_BYTE, full);
     l.walk = new Uint16Array(bytes(l.walk).buffer);
     for (let i = 0; i < l.areas.length; i += 3) l.area.set(l.areas[i + 1] * 1000 + l.areas[i], l.areas[i + 2]);
     const a = l.atoms, swap = l.swap || [];
     const whole = l.whole; l.whole = new Map(); for (let i = 0; i < whole.length; i += 2) l.whole.set(whole[i] * 6, whole[i + 1]);
     l.swap = []; for (let i = 0; i < swap.length; i += 2) l.swap.push([swap[i] * 6 + 2, a[swap[i] * 6 + 2], swap[i + 1]]);
-    l.lamps = [l.light, l.lit || l.light].map((text, on) => {
+    l.lamps = [l.light, l.lit || l.light].map(text => {
       const light = bytes(text), dark = light.reduce((s, v) => s + (v > 40), 0) < light.length * 0.02 && full.reduce((s, v) => s + v, 0) < w * h * 0.1;
-      l.lamps = { [on]: { light } }; setLamps(l, on);
-      return { light, dark, lightTex: texture(gl.LINEAR, w + 1, h + 1, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, light), skyTex: skyLight(m, l) };
+      return { light, dark };
     });
-    setLamps(l, state.lamps);
     for (let i = 0; i < a.length; i += 6) {
       const x = a[i] - x0, y = a[i + 1] - y0, key = a[i + 1] * 1000 + a[i], t = l.tiles.get(key);
       if (t) t.push(i); else l.tiles.set(key, [i]);
@@ -68,6 +64,17 @@ function prepare(m) {
           b.list.push(i);
         }
     }
+  }
+  upload(m);
+}
+/** Everything of a map that is in the video memory. Called again when the browser has taken that memory away. */
+function upload(m) {
+  prepareLook(m);
+  for (const l of m.levels) {
+    l.fullTex = texture(gl.NEAREST, l.w, l.h, gl.R8, gl.RED, gl.UNSIGNED_BYTE, l.full);
+    l.lamps.forEach((lamp, on) => { setLamps(l, on); lamp.lightTex = texture(gl.LINEAR, l.w + 1, l.h + 1, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, lamp.light); lamp.skyTex = skyLight(m, l); });
+    setLamps(l, state.lamps);
+    l.zones = undefined; for (const b of l.chunks.values()) { b.tex = b.buffer = null; b.version = -1; }
   }
 }
 
@@ -110,7 +117,7 @@ function drawLevel(l, x, y, scale, W, H) {
 let animTimer = 0;
 function draw() {
   frameAsked = false;
-  if (!level || !atlas) return;
+  if (!level || !atlas || gl.isContextLost()) return;
   const dpr = window.devicePixelRatio || 1, W = Math.round(canvas.clientWidth * dpr), H = Math.round(canvas.clientHeight * dpr);
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
   if (walking) return drawWalk(W, H);
@@ -154,7 +161,7 @@ function openMap(id, i = info(id).start) {
     map = maps.get(id); openLevel(i, true); fillSearch(); ready();
   };
   if (maps.has(id)) return show();
-  waiting.set(id, show);
+  const asked = waiting.has(id); waiting.set(id, show); if (asked) return;
   const s = document.createElement('script');
   s.src = `maps/${id}.js`; s.onerror = () => { s.remove(); waiting.delete(id); if (state.map === id) message(`Could not load the map: maps/${id}.js`); };
   document.head.append(s);
@@ -184,7 +191,7 @@ function goTo(i, x, y) {
   state.zoom = Math.max(state.zoom, 1);
   state.x = (x - level.box[0] + .5) * TILE - panelWidth() / 2 / state.zoom; state.y = (y - level.box[1] + .5) * TILE; redraw();
 }
-function ready() { if (atlas && level) { message(''); setWalker(); redraw(); } }
+function ready() { if (atlas && level && !gl.isContextLost()) { message(''); setWalker(); redraw(); } }
 /** The address has only the map and the deck, so a reload brings back the usual view and settings. */
 function showAddress() {
   try { history.replaceState(null, '', `#${state.map}/${state.level + 1}`); } catch { /* a browser may refuse this for a page opened from a file */ }
@@ -193,8 +200,14 @@ function start() {
   if (!gl) return message('This browser does not support WebGL 2, so the map cannot be shown.');
   setupGl();
   buildPanel();
-  const [id, deck] = location.hash.slice(1).split('/'), m = info(id);
-  openMap((m || index[0]).id, m?.levels[deck - 1] ? deck - 1 : undefined);
+  openAddress(); addEventListener('hashchange', openAddress);
+}
+/** Opens the map and the deck of the address. One that leads nowhere opens the first map or leaves the open one as it is. */
+function openAddress() {
+  const [id, deck] = location.hash.slice(1).split('/'), m = index.find(m => m.id === id), i = m?.levels[deck - 1] ? deck - 1 : undefined;
+  if (!state.map || m && (m.id !== state.map || !level)) return openMap((m || index[0]).id, i);
+  if (m && i !== undefined && i !== state.level) switchLevel(i);
+  if (level) showAddress();
 }
 
 // ---------------------------------------------------------------- Panel
@@ -334,6 +347,15 @@ canvas.addEventListener('keydown', e => {
   const step = 96 / state.zoom, k = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[e.key];
   if (k) { state.x += k[0]; state.y += k[1]; } else if (e.key === '+' || e.key === '=') zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, 1.25); else if (e.key === '-') zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, 0.8); else return;
   e.preventDefault(); redraw();
+});
+// A browser takes the video memory back when it is short of it, on phones above all
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); message('The browser has stopped the drawing of the map. If the map does not come back, reload the page.'); });
+canvas.addEventListener('webglcontextrestored', () => {
+  setupGl(); live.clear(); sightTexture = null; if (walking) walking.chunk = null;
+  if (atlas) setAtlas(atlas.meta, atlas.img); if (skyImage) setSky(skyImage);
+  for (const m of maps.values()) upload(m);
+  if (walker) { walker.sprites = null; prepareLook(walker); }
+  message('Loading the map…'); ready();
 });
 calm.addEventListener('change', () => { state.anim = !calm.matches; $('anim').checked = state.anim; redraw(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) redraw(); });

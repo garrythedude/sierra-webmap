@@ -256,4 +256,23 @@ export default {
     const b = await p.js(place); check('a finger leads the walker', b[0] !== a[0] || b[1] !== a[1], JSON.stringify([a, b])); await p.idle(); await p.shot('phone_walk');
     check('nothing is wider than the screen', await p.js('return document.documentElement.scrollWidth <= innerWidth')); await p.close();
   },
+  async 'a new address in an open page'({ open, check }) {
+    const p = await loaded(open, '#sierra/2', { at: [90, 108, 1] }), go = async hash => { await p.js(`location.hash = '${hash}'`); await p.until(`location.hash !== '${hash}' || state.map + '/' + (state.level + 1) === '${hash.slice(1)}'`, hash); await p.until('level', 'the map'); await p.idle(); return p.js("return state.map + '/' + (state.level + 1) + location.hash"); };
+    const x = await p.js('return state.x / TILE + level.box[0]');
+    check('another deck', await go('#sierra/3') === 'sierra/3#sierra/3'); check('at the same place', Math.abs(await p.js('return state.x / TILE + level.box[0]') - x) < 0.01);
+    check('another map', await go('#verne/1') === 'verne/1#verne/1'); check('a wrong address changes nothing', await go('#nothing/1') === 'verne/1#verne/1');
+    await p.js('history.go(-2)'); await p.until("state.map === 'sierra' && level", 'the map before'); await p.idle(); check('the button Back works', await p.js('return state.level') === 2); await p.close();
+  },
+  async 'maps changed faster than they load'({ open, check }) {
+    const p = await loaded(open, '#sierra/2'); await p.js("openMap('verne'); openMap('hand'); openMap('verne')"); await p.until("level && maps.has('hand')", 'both maps'); await p.idle();
+    check('a map is asked for once', await p.js("return document.querySelectorAll('script[src*=verne]').length") === 1); check('the shown map is the kept one', await p.js("return state.map === 'verne' && map === maps.get('verne')"));
+    await p.js('window.shown = level.lightTex'); await p.click('#lamps'); check('the switch of the lamps works on it', await p.js('return level.lightTex !== shown')); await p.close();
+  },
+  async 'the browser takes the video memory away'({ open, check }) {
+    const p = await loaded(open, '#sierra/2', { at: [90, 108, 1] }), look = () => p.js('do draw(); while (!canvas.dataset.idle); const b = new Uint8Array(600 * 600 * 4); gl.readPixels(500, 100, 600, 600, gl.RGBA, gl.UNSIGNED_BYTE, b); let s = 0; for (let i = 0; i < b.length; i++) s = (s * 31 + b[i]) | 0; return s');
+    const lose = async () => { await p.js("window.lost = gl.getExtension('WEBGL_lose_context'); lost.loseContext()"); await p.until("document.getElementById('message').textContent", 'the message'); check('it is explained', await p.js("return gl.isContextLost() && /reload the page/.test(document.getElementById('message').textContent)")); await p.js('redraw(); lost.restoreContext()'); await p.until('!gl.isContextLost()', 'the context'); await p.idle(); };
+    await p.until('glx.skyTex && walker', 'space'); await p.js('state.anim = false'); await p.click('#zones'); await p.idle(); const map = await look(); await lose(); check('the map comes back the same', await look() === map);
+    await p.click('#zones'); await p.click('#lamps'); await p.idle(); const off = await look(); await lose(); check('with the lamps off too', off !== map && await look() === off);
+    await p.click('#walk'); await p.until('walking', 'walking'); await p.idle(); const walk = await look(); await lose(); check('and in the walk', await look() === walk && await p.js('return !!walking')); await p.close();
+  },
 };

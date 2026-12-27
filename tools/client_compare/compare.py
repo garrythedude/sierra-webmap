@@ -137,8 +137,9 @@ def site_shots(o, kind):
     for f in ('render.js', 'walk.js', 'zones.js', 'app.js', 'style.css'):
         shutil.copy(os.path.join(o.source, f), site)
     page = open(os.path.join(o.source, 'index.html'), encoding='utf-8').read()
+    page = re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>', '', page)       # it stops scripts in the page and sending pictures
     code = open(os.path.join(HERE, 'shots.js'), encoding='utf-8').read()
-    open(os.path.join(site, 'shots.html'), 'w', encoding='utf-8').write(page.replace('</body>', f'<script>const SHOTS={json.dumps(places)},SIZE={[v * 32 for v in o.view]},WALK={json.dumps(o.walk)};{code}</script></body>'))
+    open(os.path.join(site, 'shots.html'), 'w', encoding='utf-8').write(page.replace('</body>', f'<script>{{const SHOTS={json.dumps(places)},SIZE={[v * 32 for v in o.view]},WALK={json.dumps(o.walk)};{code}}}</script></body>'))
     shutil.rmtree(shots, ignore_errors=True)
     os.makedirs(shots)
     done, notes = threading.Event(), []

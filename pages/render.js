@@ -14,7 +14,7 @@ const FLOATS = 14, LAYOUT = [[0, 2, 0], [1, 4, 8], [2, 4, 24], [3, 3, 40], [4, 1
 const canvas = document.getElementById('view');
 const gl = canvas.getContext('webgl2', { alpha: false, antialias: false });
 let glx = null;
-let atlas = null;
+let atlas = null, skyImage = null;
 
 // ---------------------------------------------------------------- WebGL
 function program(vs, fs) {
@@ -163,7 +163,7 @@ const quad = () => gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
 // ---------------------------------------------------------------- Pictures
 function setAtlas(meta, img) {
-  atlas = { rects: meta.rects, anims: meta.anims || [], tex: texture(gl.NEAREST) };
+  atlas = { meta, img, rects: meta.rects, anims: meta.anims || [], tex: texture(gl.NEAREST) };
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
   const n = Math.max(1, Math.ceil(atlas.anims.length / 1024));
@@ -183,7 +183,7 @@ function setFrames(time) {
   gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1024, atlas.height, gl.RGBA, gl.FLOAT, atlas.frames);
 }
 function setSky(img) {
-  glx.skyTex = texture(gl.NEAREST);
+  skyImage = img; glx.skyTex = texture(gl.NEAREST);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
 }
 
