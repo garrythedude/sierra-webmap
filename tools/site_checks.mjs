@@ -159,6 +159,15 @@ export default {
     check('zones that touch have different colours', await p.js(`return index.length && map.levels.every(l => { const z = zonesOf(map, l), W = l.w, d = new Uint8Array(W * l.h * 4), f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, z.tex, 0); gl.readPixels(0, 0, W, l.h, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f);
       let bad = 0; for (let i = 0; i < W * l.h; i++) for (const j of [(i + 1) % W ? i + 1 : i, i + W]) if (j < W * l.h && d[i * 4 + 3] && d[j * 4 + 3] && (d[i * 4] !== d[j * 4] || d[i * 4 + 1] !== d[j * 4 + 1]) && d[i * 4 + 2] === d[j * 4 + 2]) bad++; return !bad; })`));
     check('names stay inside of their zones', await p.js(`return map.levels.every(l => zonesOf(map, l).names.every(n => { const at = l.area.get((Math.floor(n.y) + l.box[1]) * 1000 + Math.floor(n.x) + l.box[0]); return at !== undefined && map.text[at].replace(/ /g, '').includes(n.text.replace(/[\\s\u00a0]/g, '')); }))`));
+    // how far the names are from the middle of the zones that are plain rectangles, and which ones stick out of any zone at the zoom they appear at
+    const [boxes, off, wide] = await p.js(`let n = 0; const off = [], wide = []; for (const l of map.levels) {
+      const W = l.w, zone = new Uint16Array(W * l.h), numbers = new Map(); for (let i = 0; i < l.areas.length; i += 3) { const name = map.text[l.areas[i + 2]].trim(); if (name === 'Space') continue; if (!numbers.has(name)) numbers.set(name, numbers.size + 1); zone[(l.areas[i + 1] - l.box[1]) * W + l.areas[i] - l.box[0]] = numbers.get(name); }
+      zoneParts(zone, W, l.h).forEach((q, i) => {
+        const at = zonesOf(map, l).names[i], rows = at.text.split('\\n'), w = Math.max(...rows.map(r => ink.measureText(r).width)) / 2 / TILE / at.from, h = rows.length * NAME_LINE / 2 / TILE / at.from;
+        if (q.tiles.every(t => t)) { n++; if (Math.abs(at.x - q.x0 - q.w / 2) + Math.abs(at.y - q.y0 - q.h / 2) > 0.01) off.push(at.text); }
+        for (let y = Math.floor(at.y - h); y < at.y + h; y++) for (let x = Math.floor(at.x - w); x < at.x + w; x++) if (zone[y * W + x] !== q.n) return wide.push(at.text);
+      }); } return [n, off, wide]`);
+    check('names are in the middle', boxes > 100 && !off.length, off.slice(0, 5).join('; ')); check('and fit into their zones', !wide.length, wide.slice(0, 5).join('; '));
     await p.click('#levels button:nth-child(4)'); await p.idle(); check('other decks have zones too', (await names()).length > 5);
     await p.click('#walk'); await p.until('walking', 'walking'); await p.idle(); check('names are hidden in the walk, the corner tells the zone', !(await names()).length && / · /.test(await p.js("return document.getElementById('coords').textContent"))); await p.key('Escape'); await p.idle();
     await p.click('#zones'); await p.idle(); check('zones turn off', !(await names()).length); await p.js("openMap(index.find(m => m.group === 'away').id)"); await p.until('level', 'an away site'); await p.close();

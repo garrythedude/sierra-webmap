@@ -2,6 +2,7 @@
 // Zones (areas of the game) over the map: a colour and a border for each one, its name where the name fits.
 const ZONE_COLORS = [[76, 141, 255], [255, 145, 56], [62, 207, 106], [229, 91, 208], [240, 210, 60], [55, 211, 224], [255, 90, 85], [154, 107, 255], [165, 224, 58]];
 const NAME_LINE = 15, NAME_LINES = 4, NAME_PAD = 8;      // pixels, lines, pixels
+const NAME_LATER = 1.6;      // a name may need so much more zoom than in the best place for it to stand in the middle
 const ink = document.createElement('canvas').getContext('2d');
 
 /** Zones of a level: { tex: number and colour of the zone of every tile, names: what to write and where }. Made when they are first shown.
@@ -71,20 +72,42 @@ function wraps(name) {
   };
   return Array.from({ length: Math.min(NAME_LINES, words.length) }, (_, k) => best(0, k + 1));
 }
-/** Finds the rectangle inside of a part where the name fits at the smallest zoom: { text, from: that zoom, x, y: its middle in tiles }. */
-function placeName(name, { x0, y0, w, h, tiles }) {
-  const lines = wraps(name), tall = new Uint16Array(w); let out = { from: Infinity };
+/** The middle of a part as the eye sees it: the column and the row around which it is the most symmetric, so a niche or a cut corner
+ *  does not move it. [x, y], each is the sum of the numbers of two tiles at the same distance from the middle. */
+function middleOf({ w, h, tiles }) {
+  const axis = (n, m, at) => {
+    const same = new Uint32Array(2 * n - 1), off = s => Math.abs(s - n + 1); let best = n - 1;
+    for (let j = 0; j < m; j++) { const on = []; for (let i = 0; i < n; i++) if (tiles[at(i, j)]) on.push(i); for (const p of on) for (const q of on) same[p + q]++; }
+    same.forEach((v, s) => { if (v > same[best] || v === same[best] && off(s) < off(best)) best = s; }); return best;
+  };
+  return [axis(w, h, (x, y) => y * w + x), axis(h, w, (y, x) => y * w + x)];
+}
+/** Where the name of a part stands: { text, from: the smallest zoom at which it fits there, x, y: its middle in tiles }.
+ *  That is the middle of the part or, when the name does not fit there, of the biggest rectangle inside of it. */
+function placeName(name, part) {
+  const { x0, y0, w, h, tiles } = part, lines = wraps(name), [mx, my] = middleOf(part);
+  const zoomFor = (k, wide, high) => Math.max((lines[k][0] + NAME_PAD) / wide, ((k + 1) * NAME_LINE + NAME_PAD) / high) / TILE;
+  const fit = (wide, high) => { let best = 0; for (let k = 1; k < lines.length; k++) if (zoomFor(k, wide, high) < zoomFor(best, wide, high)) best = k; return best; };
+  const place = (wide, high, x, y) => { const k = fit(wide, high); return { text: lines[k][1], from: zoomFor(k, wide, high), x: x0 + x, y: y0 + y }; };
+  // rectangles around the middle, two rows more every time
+  let middle = { from: Infinity };
+  const around = y => { let n = 0; for (let a = mx >> 1, b = mx + 1 >> 1; a >= 0 && b < w && tiles[y * w + a] && tiles[y * w + b]; a--, b++) n = b - a + 1; return n; };
+  for (let a = my >> 1, b = my + 1 >> 1, wide = w; a >= 0 && b < h && (wide = Math.min(wide, around(a), around(b))); a--, b++) {
+    const p = place(wide, b - a + 1, (mx + 1) / 2, (my + 1) / 2); if (p.from < middle.from) middle = p;
+  }
+  // all rectangles: [zoom, tiles, left, right, top, height]
+  const all = [], tall = new Uint16Array(w); let least = Infinity;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) tall[x] = tiles[y * w + x] ? tall[x] + 1 : 0;
     for (let a = 0; a < w; a++) for (let b = a, low = Infinity; b < w && tall[b]; b++) {
-      low = Math.min(low, tall[b]);
-      lines.forEach(([width, text], k) => {
-        const from = Math.max((width + NAME_PAD) / (b - a + 1), ((k + 1) * NAME_LINE + NAME_PAD) / low) / TILE;
-        if (from < out.from) out = { text, from, x: x0 + (a + b + 1) / 2, y: y0 + y + 1 - low / 2 };
-      });
+      low = Math.min(low, tall[b]); if (b + 1 < w && tall[b + 1] >= low) continue;      // a wider one is as high
+      const wide = b - a + 1, from = zoomFor(fit(wide, low), wide, low); least = Math.min(least, from);
+      if (from <= least * NAME_LATER) all.push([from, wide * low, a, b, y, low]);
     }
   }
-  return out;
+  if (middle.from <= least * NAME_LATER) return middle;
+  const [, , a, b, y, low] = all.reduce((p, q) => q[0] <= least * NAME_LATER && (p[0] > least * NAME_LATER || q[1] > p[1]) ? q : p);
+  return place(b - a + 1, low, (a + b + 1) / 2, y + 1 - low / 2);
 }
 
 /** Colours and borders. `zoom` is the size of a tile, `camera` is the tile in the middle, like in drawSky(). */
