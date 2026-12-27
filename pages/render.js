@@ -115,12 +115,13 @@ function setupGl() {
         o = texture(tex, p / size);
       }`),
     sky: program(QUAD, `
-      uniform sampler2D tex, light; uniform vec2 middle, shift, camera, box; uniform float scale, zoom, power, edge; out vec4 o;
+      uniform sampler2D tex, light; uniform vec2 middle, shift, camera, box; uniform float scale, zoom, power, edge; uniform bool even; out vec4 o;
       void main(){
         vec2 p = (gl_FragCoord.xy - middle) / scale + shift, tile = (gl_FragCoord.xy - middle) / zoom + camera; vec3 l = vec3(1);
         if (all(greaterThanEqual(tile, vec2(0))) && all(lessThan(tile, box))) { // four texels per tile, smooth inside of the tile only
           ivec2 t = ivec2(tile) * 2; vec2 k = fract(tile);
           l = mix(mix(texelFetch(light, t, 0).rgb, texelFetch(light, t + ivec2(1, 0), 0).rgb, k.x), mix(texelFetch(light, t + ivec2(0, 1), 0).rgb, texelFetch(light, t + ivec2(1), 0).rgb, k.x), k.y);
+          if (even && texelFetch(light, t, 0).a > 0.5) l = vec3(1);
         }
         p = mod(p + edge, 4.0 * edge); p = mix(p, 4.0 * edge - p, step(2.0 * edge, p)) - edge;       // mirrored past its edge
         o = vec4(texture(tex, vec2(p.x, -p.y) / ${SKY}.0 + 0.5).rgb * l * power, 1);
@@ -211,8 +212,9 @@ function gather(b, m, l, opts) {
   // a machine on pipes of two rows is shown as in the row that shows more
   const modes = Array.from({ length: 16 }, (_, net) => net ? Math.max(...[0, 1, 2, 3].filter(k => net >> k & 1).map(k => opts.modes[k + 1])) : GAME);
   for (const p of PASSES) lists[p] = [];
+  const even = skyMoves && !opts.walk;     // the shade of the decks below darkens only things and not the space between them, see drawSky()
   for (const i of b.list) {
-    const flags = a[i + 5], net = flags >> 4, hidden = flags & 1, mimic = flags & 2, machine = flags & 8, mode = modes[net];
+    const flags = a[i + 5], net = flags >> 4, hidden = flags & 1, mimic = flags & 2, machine = flags & 8, mode = modes[net], dusk = even && (flags & 4 || m.isShade?.(a[i + 3], a[i + 2]));
     if (mode === HIDE || (hidden && mode !== ALL)) continue;
     const onTop = net && !mimic && (mode === ALL || opts.dim), shade = (flags & 4) && !opts.light;
     const x = (a[i] - l.box[0]) * TILE, y = (a[i + 1] - l.box[1]) * TILE;
@@ -226,7 +228,7 @@ function gather(b, m, l, opts) {
       else if (plane < PLANE_LIGHT) pass = 'base';
       else if (plane === PLANE_ABOVE) pass = 'above';
       else if (opts.light) pass = plane === PLANE_CONES ? 'cones' : plane === PLANE_LAMPS ? 'lamps' : plane === PLANE_GLARE ? 'glare' : null;
-      if (pass) lists[pass].push({ x, y, prim, rank: m.rank[order], shade, blend: shade ? 0 : pass === 'cones' ? 2 : m.prims[prim * 7 + 6] });
+      if (pass) lists[pass].push({ x, y, prim, rank: m.rank[order], shade, blend: dusk && m.prims[prim * 7 + 6] < 2 ? 5 : shade ? 0 : pass === 'cones' ? 2 : m.prims[prim * 7 + 6] });
     }
   }
   const total = PASSES.reduce((n, p) => n + lists[p].length, 0), data = new Float32Array(total * FLOATS);
@@ -326,12 +328,13 @@ function dropChunk(b) { gl.deleteTexture(b.tex); gl.deleteBuffer(b.buffer); b.te
 /** Where the picture of space is for a player on this tile, see update_skybox(): over the whole level it moves by the part that does not fit the view. */
 const skyShift = (l, x, y) => [x + l.box[0] + l.ox, y + l.box[1] + l.oy].map(v => Math.round((v / 200 - .5) * (SKY - VIEW * TILE)));
 /** Space behind the map. It moves slower than the map, like in the game. `zoom` is the size of a tile, `camera` is the tile in the middle.
- *  The game shows the picture once. Repeated over a wide screen it goes without its black border, unless `whole`. */
+ *  The game shows the picture once and dims it over the decks below. `whole` is for the view of a player: just like that. The view from afar
+ *  repeats the picture without its black border and does not dim it around the ship, where the edges of the open space would show as boxes. */
 function drawSky(l, middleX, middleY, scale, shiftX, shiftY, power, zoom, cameraX, cameraY, lit, whole) {
   if (!glx.skyTex) return;
   use(glx.sky, { tex: glx.skyTex, light: l.skyTex }); gl.disable(gl.BLEND);
   gl.uniform2f(glx.sky.u.camera, cameraX, cameraY); gl.uniform2f(glx.sky.u.box, lit ? l.w : 0, lit ? l.h : 0); gl.uniform1f(glx.sky.u.zoom, zoom);
-  gl.uniform2f(glx.sky.u.middle, middleX, middleY); gl.uniform2f(glx.sky.u.shift, shiftX, shiftY); gl.uniform1f(glx.sky.u.scale, scale); gl.uniform1f(glx.sky.u.edge, whole ? SKY / 2 : SKY / 2 - 40); gl.uniform1f(glx.sky.u.power, power);
+  gl.uniform2f(glx.sky.u.middle, middleX, middleY); gl.uniform2f(glx.sky.u.shift, shiftX, shiftY); gl.uniform1f(glx.sky.u.scale, scale); gl.uniform1f(glx.sky.u.edge, whole ? SKY / 2 : SKY / 2 - 40); gl.uniform1f(glx.sky.u.power, power); gl.uniform1i(glx.sky.u.even, whole ? 0 : 1);
   quad(); gl.enable(gl.BLEND);
 }
 /** A chunk of double resolution shows its half pixels when they are at least a pixel of the screen, else its smaller copy looks like the chunks around it. */

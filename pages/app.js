@@ -39,6 +39,9 @@ function prepareLook(m) {
 }
 function prepare(m) {
   prepareLook(m);
+  // the shade of a deck two or more floors below is a copy without the flag of a shade: it is known by its type and its black colour
+  const copy = m.types.map(t => t.startsWith('/atom/movable/openspace/')), black = m.looks.map(l => { const c = l.length && m.colors[m.prims[l[0] * 7 + 4]]; return !!c && c[15] + c[19] < 1 && c.every((v, i) => i % 4 === 3 || !v); });
+  m.isShade = (type, look) => copy[type] && black[look];
   for (const l of m.levels) {
     const [x0, y0, x1, y1] = l.box, w = x1 - x0 + 1, h = y1 - y0 + 1;
     l.w = w; l.h = h; l.chunks = new Map(); l.tiles = new Map(); l.area = new Map();
@@ -72,10 +75,11 @@ function prepare(m) {
 /** The light of a level and the look of its lamps: as they are at the start of a round or all on. */
 function setLamps(l, on) { for (const [i, ...looks] of l.swap) l.atoms[i] = looks[+on]; Object.assign(l, l.lamps[+on]); }
 
-/** What dims the space on every tile: its light and the shade of the decks below. Four corners per tile. */
+/** What dims the space on every tile: its light and the shade of the decks below. Four corners per tile. Alpha marks the tiles outside of the ship. */
 function skyLight(m, l) {
-  const W = l.w * 2, out = new Uint8Array(W * l.h * 2 * 3).fill(255);
-  const corner = (x, y, k) => ((y * 2 + (k >> 1)) * W + x * 2 + (k & 1)) * 3;      // k: SW, SE, NW, NE
+  const W = l.w * 2, out = new Uint8Array(W * l.h * 2 * 4).fill(255);
+  const corner = (x, y, k) => ((y * 2 + (k >> 1)) * W + x * 2 + (k & 1)) * 4;      // k: SW, SE, NW, NE
+  for (const [key, name] of l.area) if (m.text[name].trim() !== 'Space') for (let k = 0; k < 4; k++) out[corner(key % 1000 - l.box[0], Math.floor(key / 1000) - l.box[1], k) + 3] = 0;
   for (let y = 0; y < l.h; y++) for (let x = 0; x < l.w; x++) if (!l.full[y * l.w + x]) for (let k = 0; k < 4; k++) for (let c = 0; c < 3; c++) out[corner(x, y, k) + c] = l.light[((y + (k >> 1)) * (l.w + 1) + x + (k & 1)) * 3 + c];
   for (let i = 0; i < l.atoms.length; i += 6) for (const p of m.looks[l.atoms[i + 2]]) {
     if (m.order[m.prims[p * 7 + 5]][0] !== PLANE_SPACE - 2) continue;
@@ -83,7 +87,7 @@ function skyLight(m, l) {
     if (!corners && (f[0] || flat === 0)) continue;     // the white tile itself
     for (let k = 0; k < 4; k++) for (let c = 0; c < 3; c++) out[corner(x, y, k) + c] *= Math.min(1, corners ? f[k * 4 + c] : flat);
   }
-  return texture(gl.NEAREST, W, l.h * 2, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, out);
+  return texture(gl.NEAREST, W, l.h * 2, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, out);
 }
 
 // ---------------------------------------------------------------- Frame

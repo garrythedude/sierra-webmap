@@ -151,6 +151,24 @@ export default {
     const dark = await p.js(`let n = 0; for (const l of map.levels) for (let i = 0; i < l.atoms.length; i += 6) if (/^\\/obj\\/machinery\\/light(\\/|$)/.test(map.types[l.atoms[i + 3]]) && !map.looks[l.atoms[i + 2]].some(k => map.order[map.prims[k * 7 + 5]][0] === PLANE_LAMPS)) n++; return n`);
     check('every lamp of the Sierra is on', dark === 0, dark); await p.close();
   },
+  async 'space around the ship'({ open, check }) {
+    const p = await loaded(open, '#sierra/1', { width: 1600, height: 1000 }); await p.js("state.anim = false; document.body.classList.add('closed')");
+    // the space alone, then the ship alone; `dim` is how the game shows the space over the decks below, it stays in the walk
+    const r = await p.js(`const px = () => { const b = new Uint8Array(canvas.width * canvas.height * 4); gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; }, other = (a, b) => a.reduce((n, v, i) => n + (v !== b[i]), 0);
+      const sky = (lit, whole) => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height); drawSky(level, 800, 500, 1, 0, 0, 1, state.zoom * TILE, state.x / TILE, state.y / TILE, lit, whole); return px(); };
+      const decks = []; for (const i of [0, 1, 2]) { openLevel(i, true); do draw(); while (!canvas.dataset.idle);
+        const rooms = [...level.area].filter(([, n]) => map.text[n].trim() !== 'Space').length, flat = sky(false, false), even = sky(true, false), dim = other(sky(false, true), sky(true, true));
+        const out = new Set(); even.forEach((v, k) => { if (v !== flat[k]) { const n = k >> 2, x = Math.floor((n % 1600 + .5 - 800) / state.zoom / TILE + state.x / TILE) + level.box[0], y = Math.floor((Math.floor(n / 1600) + .5 - 500) / state.zoom / TILE + state.y / TILE) + level.box[1]; if (map.text[level.area.get(y * 1000 + x)]?.trim() === 'Space') out.add(x + ',' + y); } });
+        // things of the decks below are dimmed as before: without their shade the picture is another one
+        const real = drawSky, b = [...level.chunks.values()], look = () => { drawSky = () => {}; version++; do draw(); while (!canvas.dataset.idle); drawSky = real; return px(); }, ship = look(), lists = b.map(c => c.list);
+        b.forEach(c => { c.list = c.list.filter(k => !(level.atoms[k + 5] & 4)); }); const light = look(); b.forEach((c, k) => { c.list = lists[k]; }); version++;
+        // tiles with nothing but open space, where a copy with colours is a thing of the decks below: no trace of a shade in the picture of the ship
+        let traces = 0; const bare = new Set([...level.area].filter(([key, n]) => map.text[n].trim() === 'Space' && (level.tiles.get(key) || [0]).every(k => /open.space$|openspace.(multiplier|mimic)$/.test(map.types[level.atoms[k + 3]]) && !(/mimic$/.test(map.types[level.atoms[k + 3]]) && map.looks[level.atoms[k + 2]].some(q => map.colors[map.prims[q * 7 + 4]][0])))).map(([key]) => key)); do draw(); while (!canvas.dataset.idle);
+        for (const c of b) { if (!c.tex) continue; const n = c.side, k = n / CHUNK, d = new Uint8Array(n * n * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, glx.chunkFbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, c.tex, 0); gl.readPixels(0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const q = (y * n + x) * 4; if (d[q + 3] && d[q + 3] < 255 && !(d[q] | d[q + 1] | d[q + 2]) && bare.has((c.oy + Math.floor(y / k) + level.box[1]) * 1000 + c.ox + Math.floor(x / k) + level.box[0])) traces++; } }
+        decks.push({ deck: i + 1, bare: bare.size, traces, rooms, dim, out: [...out].slice(0, 4), shade: other(ship, light) }); } return decks`);
+    check('the space around the ship is even', r.every(d => !d.out.length && d.bare > 100 && !d.traces), JSON.stringify(r)); check('in the walk it is as in the game', r.every(d => d.dim > 1000), JSON.stringify(r)); check('the decks below stay dimmed', r.every(d => d.shade > 1000), JSON.stringify(r)); await p.shot('space'); await p.close();
+  },
   async 'zones'({ open, check }) {
     const p = await loaded(open, '#sierra/2', { at: [78, 96, 0.6] }), names = () => p.js("return [...document.querySelectorAll('#names span:not([hidden])')].map(e => e.textContent.replace(/[\\n\u00a0]/g, ' '))");
     const pixel = "draw(); const b = new Uint8Array(4); gl.readPixels(900, 400, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, b); return b.join()"; await p.js('state.anim = false'); const plain = await p.js(pixel);
