@@ -55,7 +55,7 @@ def main(built, new):
         if take(built, new, name, 'map', 2)[0] != m['id']:
             sys.exit(f'{name} is another map')
     files = lambda site: {os.path.relpath(os.path.join(r, f), site) for r, _, fs in os.walk(site) for f in fs}
-    extra = sorted(files(built) - files(new))
+    extra = sorted(files(built) - files(new) - {'preview.png'})      # maps from the cache come with an old one, preview.mjs draws it again
     if extra:
         print(('::warning::' if os.environ.get('GITHUB_ACTIONS') else '') + f'left out, the site has no such files: {extra}')
     print(f'{len(pages)} pages and {len(index)} maps are good')

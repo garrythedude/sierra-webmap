@@ -155,7 +155,7 @@ jobs:
     name: Let only data through
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -167,6 +167,16 @@ jobs:
           name: built
           path: built
       - run: python3 tools/clean_site.py built dist
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # The daily site goes out even without the picture
+      - name: Draw the picture for links to the site
+        continue-on-error: ${{ github.event_name == 'schedule' }}
+        timeout-minutes: 4
+        env:
+          BROWSER_ARGS: --use-angle=swiftshader # there is no video card
+        run: node tools/preview.mjs dist
       # If the build has already made an artifact with one of these names, the upload fails and nothing is published
       - uses: actions/upload-artifact@v7
         with:
