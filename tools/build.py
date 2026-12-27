@@ -21,7 +21,7 @@ from PIL import Image
 
 WORLD, ATLAS, SKY = 200, 4096, 736
 RESET_COLOR, RESET_ALPHA, RESET_TRANSFORM, KEEP_TOGETHER, KEEP_APART = 2, 4, 8, 32, 64      # appearance flags
-VIS_INHERIT_ICON, VIS_INHERIT_STATE, VIS_INHERIT_DIR, VIS_INHERIT_LAYER, VIS_INHERIT_PLANE, VIS_UNDERLAY, VIS_HIDE = 1, 2, 4, 8, 16, 64, 128
+VIS_INHERIT_DIR, VIS_INHERIT_LAYER, VIS_INHERIT_PLANE, VIS_UNDERLAY, VIS_HIDE = 4, 8, 16, 64, 128
 FLOAT_PLANE = -32767
 HIDDEN, MIMIC, SHADE, DENSE, OPAQUE, BORDER, NOFALL, COVERED = 1, 2, 4, 8, 16, 32, 64, 128  # flags of an atom in the dump
 FRAME = {2: 0, 1: 1, 4: 2, 8: 3, 6: 4, 10: 5, 5: 6, 9: 7}
@@ -225,7 +225,7 @@ def is_machine(t):
 
 class Look:
     """One row A of the dump: the look of an atom or of an overlay"""
-    __slots__ = 'id icon state dir fixed px py matrix alpha layer plane blend transform flags overlays underlays shift target source filters'.split()
+    __slots__ = 'id icon state dir fixed px py matrix alpha layer plane blend transform flags overlays underlays shift source filters'.split()
 
     def __init__(self, p):
         self.id, self.icon, self.state, self.dir, self.fixed = p[1], p[2], p[3], int(p[4]), p[5] == '1'
@@ -236,7 +236,7 @@ class Look:
         self.flags = int(p[14])
         self.overlays, self.underlays = (list(filter(None, p[i].split(','))) for i in (15, 16))
         self.shift = math.floor(float(p[17]) / 32), math.floor(float(p[18]) / 32)
-        self.target, self.source, self.filters = p[19], p[20], list(filter(None, p[21].split(',')))
+        self.source, self.filters = p[20], list(filter(None, p[21].split(',')))       # p[19] is render_target: a copy is always of the atom that holds it
 
 
 class Dump:
@@ -534,10 +534,11 @@ def slug(t):
     return re.sub(r'[^a-z0-9]+', '_', t.lower()).strip('_')
 
 
-def png(im):
+def picture(im):
+    """The address of a picture that holds the picture itself. WebP without losses is a third smaller than PNG."""
     b = io.BytesIO()
-    im.save(b, 'PNG', optimize=True)
-    return base64.b64encode(b.getvalue()).decode()
+    im.save(b, 'WEBP', lossless=True, quality=100, method=6)
+    return 'data:image/webp;base64,' + base64.b64encode(b.getvalue()).decode()
 
 
 def sky_picture(dump, atlas, z):
@@ -634,12 +635,12 @@ def main(root, site, runs):
         json.dump(where, f)
     im, rects = atlas.pack()
     meta = dict(w=im.width, h=im.height, rects=[v for r in rects for v in r], anims=[[v for pair in zip(*a) for v in pair] for a in atlas.anims])
-    data = png(im)
+    data = picture(im)
     with open(os.path.join(site, 'atlas.js'), 'w', newline='\n') as f:
-        f.write('WEBMAP.atlas(' + json.dumps(meta, separators=(',', ':')) + ',"data:image/png;base64,' + data + '");\n')
+        f.write('WEBMAP.atlas(' + json.dumps(meta, separators=(',', ':')) + ',"' + data + '");\n')
     if sky:
         with open(os.path.join(site, 'sky.js'), 'w', newline='\n') as f:
-            f.write('WEBMAP.sky("data:image/png;base64,' + png(sky) + '");\n')
+            f.write('WEBMAP.sky("' + picture(sky) + '");\n')
     with open(os.path.join(site, 'maps.js'), 'w', encoding='utf-8', newline='\n') as f:
         f.write('WEBMAP.index(' + json.dumps(index, ensure_ascii=False, indent=1) + ');\n')
     if os.path.exists(os.path.join(root, 'commit.json')):
@@ -649,7 +650,7 @@ def main(root, site, runs):
     for f in os.listdir(os.path.join(site, 'maps')):
         if f not in known:
             os.remove(os.path.join(site, 'maps', f))
-    print('maps', len(index), 'atlas', im.size, 'sprites', len(rects), 'animations', len(atlas.anims), 'PNG MB', round(len(data) * .75 / 1e6, 2))
+    print('maps', len(index), 'atlas', im.size, 'sprites', len(rects), 'animations', len(atlas.anims), 'WebP MB', round(len(data) * .75 / 1e6, 2))
     print('missing icons', atlas.missing.most_common(10))
     print('notes', dict(notes))
     print('duplicate ids', [k for k, v in collections.Counter(i['id'] for i in index).items() if v > 1])

@@ -1,8 +1,11 @@
-"""Checks a line of sight algorithm against the game. usage: python view.py <view.tsv> <walk.json>
-walk.json: {"z": {"x,y": opaque}} is made from the dump by compare.py. The same algorithm is in walk.js."""
+"""Checks a line of sight algorithm against the game. usage: python view.py <work dir> <dump name>
+The dump must be from `compare.py client`: wd_client.dm writes what the game sees from random tiles. The same algorithm is in walk.js."""
 import collections
-import json
+import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import build                                                                                   # noqa: E402
 
 RX, RY = 9, 7
 
@@ -30,16 +33,21 @@ def visible(opaque, cx, cy, corners=2):
     return seen
 
 
-def main(samples, walk):
-    walk, errors, exact, n = json.load(open(walk)), collections.Counter(), 0, 0
-    for line in open(samples):
+def main(root, run):
+    root = root.replace('\\', '/').rstrip('/') + '/'
+    dump, walls, errors, exact, n = build.Dump(root, run), set(), collections.Counter(), 0, 0
+    for z, tiles in dump.tiles.items():
+        for p in tiles:
+            atoms = [it.split(',') for it in p[6].split(';') if it]
+            if build.walk_bits([(dump.text[int(a[1])], int(a[3])) for a in atoms]) & 2:
+                walls.add((int(p[1]), int(p[2]), z))
+    for line in open(f'{root}dump/{run}/view.tsv'):
         v = list(map(int, line.split()))
         if len(v) < 5:
             continue
         x, y, z = v[:3]
-        level = walk.get(str(z), {})
         real = {(v[i] - x, v[i + 1] - y) for i in range(3, len(v), 2)}
-        mine = visible(lambda a, b: level.get(f'{a},{b}', False), x, y)
+        mine = visible(lambda a, b: (a, b, z) in walls, x, y)
         n += 1
         exact += real == mine
         errors['shown but hidden in the game'] += len(mine - real)
@@ -49,7 +57,7 @@ def main(samples, walk):
             errors['printed'] += 1
             print(x, y, z)
             for b in range(RY, -RY - 1, -1):
-                print(''.join('@' if (a, b) == (0, 0) else ('#' if level.get(f'{x + a},{y + b}') else '.') if (a, b) in real and (a, b) in mine else 'G' if (a, b) in real else 'M' if (a, b) in mine else ' ' for a in range(-RX, RX + 1)))
+                print(''.join('@' if (a, b) == (0, 0) else ('#' if (x + a, y + b, z) in walls else '.') if (a, b) in real and (a, b) in mine else 'G' if (a, b) in real else 'M' if (a, b) in mine else ' ' for a in range(-RX, RX + 1)))
     print(f'{exact} of {n} views are the same', dict(errors))
 
 

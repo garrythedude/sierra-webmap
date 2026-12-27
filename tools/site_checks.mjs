@@ -275,4 +275,9 @@ export default {
     await p.click('#zones'); await p.click('#lamps'); await p.idle(); const off = await look(); await lose(); check('with the lamps off too', off !== map && await look() === off);
     await p.click('#walk'); await p.until('walking', 'walking'); await p.idle(); const walk = await look(); await lose(); check('and in the walk', await look() === walk && await p.js('return !!walking')); await p.close();
   },
+  async 'a phone keeps less in the video memory'({ open, check }) {
+    const kept = async options => { const p = await loaded(open, '#sierra/2', options), r = await p.js(`state.light = false; for (const i of [0, 2, 1]) { openLevel(i, true); do draw(); while (!canvas.dataset.idle); } return [[...live].reduce((n, b) => n + b.fine ** 2, 0), level.chunks.size, [...level.chunks.values()].filter(b => b.version === version).length]`); await p.close(); return r; };
+    const phone = await kept({ width: 390, height: 844, phone: true }), wide = await kept(); check('about one deck on a phone', phone[0] <= Math.max(80, phone[1]), phone); check('more on a computer', wide[0] > 150 && wide[0] <= 220, wide);
+    check('the shown deck stays whole', phone[1] > 50 && phone[2] === phone[1] && wide[2] === wide[1], [phone, wide]);
+  },
 };

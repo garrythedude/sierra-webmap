@@ -4,7 +4,9 @@
 // client of the game does it: planes below the light, the light, light cones, lamps with bloom, things above.
 // The rules and the numbers come from code/__defines/_renderer.dm, mods/~_ss220/bloom_light and tools/client_tests.
 // Settings of a player: window 19x15, scaling Nearest Neighbor, exposure Medium, bloom Medium, no lamp glare.
-const TILE = 32, CHUNK = 16, SIZE = TILE * CHUNK, MARGIN = 4, CACHE = 220, SKY = 736;
+const TILE = 32, CHUNK = 16, SIZE = TILE * CHUNK, MARGIN = 4, SKY = 736;
+// How many drawn chunks to keep, each takes 1.3 MB of video memory. Phones have little of it, there it is about one deck of the Sierra.
+const CACHE = matchMedia('(pointer: coarse)').matches ? 80 : 220;
 const CONE_PAD = 64, CONE_SCALE = 4, CONE_SIGMA = 20, CONE_ALPHA = 168 / 255, LAMP_PAD = 16, LAMP_SIGMA = 3, LAMP_ALPHA = 100 / 255;
 const PLANE_SPACE = -97, PLANE_WARP = -3, PLANE_HEAT = -4, PLANE_LIGHT = 5, PLANE_CONES = 6, PLANE_LAMPS = 7, PLANE_ABOVE = 9, PLANE_EMISSIVE = 700;
 const HIDE = 0, GAME = 1, ALL = 2, VIEW_W = 19, VIEW_H = 15;

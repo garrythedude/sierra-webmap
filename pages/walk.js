@@ -183,7 +183,7 @@ function walkClick(e) {
   lead(e); canvas.addEventListener('pointermove', lead); canvas.addEventListener('pointerup', end, { once: true }); canvas.addEventListener('pointercancel', end, { once: true });
 }
 addEventListener('keydown', e => {
-  if (!walking || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && /search|range/.test(e.target.type)) return;
+  if (!walking || e.ctrlKey || e.metaKey || e.altKey || e.target.type === 'search') return;
   if (e.key === 'Escape') { stopWalk(); $('walk').focus(); } else if (KEYS[e.code]) hold(KEYS[e.code]); else if (e.key === 'PageUp') climb(true); else if (e.key === 'PageDown') climb(false); else return;
   e.preventDefault();
 });

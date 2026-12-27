@@ -12,7 +12,7 @@ import sys
 
 import update
 
-PICTURE = re.compile(r'data:image/png;base64,[A-Za-z0-9+/]+=*')
+PICTURE = re.compile(r'data:image/webp;base64,[A-Za-z0-9+/]+=*')
 
 
 def take(built, new, name, call, count):
@@ -48,7 +48,7 @@ def main(built, new):
     for name, call, count in (('atlas.js', 'atlas', 2), ('sky.js', 'sky', 1)):
         url = take(built, new, name, call, count)[-1]
         if not isinstance(url, str) or not PICTURE.fullmatch(url):
-            sys.exit(f'{name} has no PNG picture in it')
+            sys.exit(f'{name} has no WebP picture in it')
     index = take(built, new, 'maps.js', 'index', 1)[0]
     for m in index:
         if not re.fullmatch('[a-z0-9_]+', m['id']):       # it is a part of a path
