@@ -41,7 +41,9 @@ def main(built, new):
         with open(os.path.join(new, f), 'rb') as ours, open(os.path.join(built, f), 'rb') as theirs:
             if ours.read() != theirs.read():
                 sys.exit(f'{f} of the build is not the one from pages/')
-    take(built, new, 'about.js', 'about', 1)
+    about = take(built, new, 'about.js', 'about', 1)[0]
+    if not re.fullmatch('[0-9a-f]{40}', about['commit']):       # it is a part of a link
+        sys.exit(f'about.js has a wrong commit: {about["commit"]!r}')
     take(built, new, 'walker.js', 'walker', 1)
     for name, call, count in (('atlas.js', 'atlas', 2), ('sky.js', 'sky', 1)):
         url = take(built, new, name, call, count)[-1]
