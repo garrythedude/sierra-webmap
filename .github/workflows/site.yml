@@ -110,18 +110,7 @@ jobs:
           done
       - run: pip install pillow numpy
         if: steps.maps.outputs.cache-hit != 'true'
-      - name: BYOND cache
-        if: steps.maps.outputs.cache-hit != 'true'
-        uses: actions/cache@v6
-        with:
-          path: ~/BYOND-${{ env.BYOND_MAJOR }}.${{ env.BYOND_MINOR }}
-          key: ${{ runner.os }}-byond-${{ env.BYOND_MAJOR }}-${{ env.BYOND_MINOR }}
-      - name: rust_g cache
-        if: steps.maps.outputs.cache-hit != 'true'
-        uses: actions/cache@v6
-        with:
-          path: ~/.byond/bin/librust_g.so
-          key: rust_g-${{ env.RUST_G_REPO }}-${{ env.RUST_G_VERSION }}
+      # No cache for them: a bad commit of the game could change them there for all later builds, and the download takes seconds
       - name: Install BYOND and rust_g
         if: steps.maps.outputs.cache-hit != 'true'
         working-directory: game
