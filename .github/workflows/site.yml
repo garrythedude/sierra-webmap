@@ -10,7 +10,7 @@ name: Site
 
 on:
   schedule: # works only on the default branch
-    - cron: '0 6 * * *' # 08:00 in UTC+2, GitHub may start it later
+    - cron: '0 8 * * *' # 10:00 in UTC+2, GitHub may start it later
   workflow_dispatch:
     inputs:
       ref:
