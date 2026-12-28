@@ -48,7 +48,7 @@ def main():
     ap.add_argument('--site', default=update.SITE)
     o = ap.parse_args()
     text = open(os.path.join(o.site, 'maps.js'), encoding='utf-8').read()
-    index, bad = json.loads(text[text.index('(') + 1:text.rindex(')')]), 0
+    (index, _), bad = json.loads('[' + text[text.index('(') + 1:text.rindex(')')] + ']'), 0        # the list and the build
     for m in index:
         s = open(os.path.join(o.site, 'maps', m['id'] + '.js'), encoding='utf-8').read()
         d = json.loads(s[s.index(',{') + 1:s.rindex(')')])
