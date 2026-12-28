@@ -222,13 +222,12 @@ function gather(b, m, l, opts) {
     }
   }
   const total = PASSES.reduce((n, p) => n + lists[p].length, 0), data = new Float32Array(total * FLOATS);
-  b.runs = {}; b.fine = 1; let n = 0;
+  b.runs = {}; let n = 0;
   for (const pass of PASSES) {
     const items = lists[pass].sort((p, q) => p.rank - q.rank), runs = b.runs[pass] = [];
     for (const it of items) {
       const p = it.prim * 7, xf = m.xf[m.prims[p + 3]]; let sprite = m.prims[p], anim = -1;
       if (sprite < 0) { anim = -1 - sprite; anims.add(anim); sprite = atlas.anims[anim][0]; }
-      if (pass === 'over' && m.prims[p + 1] % 1) b.fine = 2;     // the line around a black pipe is half a pixel wide
       const r = sprite * 4, run = runs[runs.length - 1];
       data.set([it.x + m.prims[p + 1], it.y + m.prims[p + 2], atlas.rects[r], atlas.rects[r + 1], atlas.rects[r + 2], atlas.rects[r + 3], xf[0], xf[1], xf[2], xf[3], xf[4], xf[5], it.shade ? m.shade : m.prims[p + 4], anim], n * FLOATS);
       if (run && run.blend === it.blend) run.count++; else runs.push({ blend: it.blend, first: n, count: 1 });
@@ -281,9 +280,8 @@ function drawChunk(b, m, l, opts) {
       gl.enable(gl.BLEND);
     }
   }
-  const side = S * b.fine; if (b.side !== side) { gl.deleteTexture(b.tex); b.tex = null; }
-  if (!b.tex) { b.tex = texture(gl.LINEAR, side, side, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null); b.side = side; }
-  gl.bindFramebuffer(gl.FRAMEBUFFER, glx.chunkFbo); gl.viewport(0, 0, side, side);
+  b.tex ||= texture(gl.LINEAR, S, S, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, glx.chunkFbo); gl.viewport(0, 0, S, S);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, b.tex, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);
   drawRuns(b, 'base', m, X, Y, S);
@@ -323,17 +321,15 @@ function drawSky(l, middleX, middleY, scale, shiftX, shiftY, power, zoom, camera
   gl.uniform2f(glx.sky.u.middle, middleX, middleY); gl.uniform2f(glx.sky.u.shift, shiftX, shiftY); gl.uniform1f(glx.sky.u.scale, scale); gl.uniform1f(glx.sky.u.edge, whole ? SKY / 2 : SKY / 2 - 40); gl.uniform1f(glx.sky.u.power, power); gl.uniform1i(glx.sky.u.even, whole ? 0 : 1);
   quad(); gl.enable(gl.BLEND);
 }
-/** A chunk of double resolution shows its half pixels when they are at least a pixel of the screen, else its smaller copy looks like the chunks around it. */
 function showChunks(visible, W, H, scale) {
   use(glx.screen, {}); gl.enable(gl.BLEND); BLEND[0](); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(glx.screen.u.tex, 0);
   for (const v of visible) if (v.b.tex) {
-    const half = v.b.fine === 2 && scale < 2, small = half || scale < 1;
-    gl.uniform1f(glx.screen.u.size, half ? v.b.side / 2 : v.b.side);
+    const small = scale < 1;
+    gl.uniform1f(glx.screen.u.size, v.b.n * TILE);
     gl.bindTexture(gl.TEXTURE_2D, v.b.tex);
     if (small && !v.b.mipmaps) { gl.generateMipmap(gl.TEXTURE_2D); v.b.mipmaps = true; }
-    if (half) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_BASE_LEVEL, 1);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, small ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
     gl.uniform4f(glx.screen.u.rect, v.x0 / W * 2 - 1, v.y0 / H * 2 - 1, v.x1 / W * 2 - 1, v.y1 / H * 2 - 1);
-    quad(); if (half) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_BASE_LEVEL, 0);
+    quad();
   }
 }

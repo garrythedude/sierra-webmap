@@ -200,7 +200,6 @@ def affine(a, b):
 
 # ---------------------------------------------------------------- dumps
 CABLE, AIR, PIPE, DISPOSAL, MACHINE = 1, 2, 4, 8, 8      # bits of what the site shows and hides apart, see NETS in app.js; MACHINE is a flag of an atom
-BLACK, OUTLINE = .3, np.array([[0, 0, 0, 0]] * 3 + [[0, 0, 0, 1], [.8, .82, .86, 0]])       # the brightest colour of a black pipe, the colour of the line around it
 
 
 def net_of(t, joined=()):
@@ -306,14 +305,12 @@ class MapBuilder:
     # -------------------------------- looks
     def look(self, aid, vis='', solid=False):
         """Number of the flat list of sprites of an atom. `vis` is what the atom shows through vis_contents.
-        `solid` is the look of a pipe that is shown over the floor: whole, joined and with a line around a black one."""
+        `solid` is the look of a pipe that is shown over the floor: whole and joined."""
         key = (aid, vis, solid)
         if key not in self.cache:
             out, a = [], self.dump.looks.get(aid)
             if a:
                 self.emit(a, None, out, [v.split(':') for v in vis.split(',') if v], solid)
-            if solid:
-                out = [q for p in out if p.sprite >= 0 and p.matrix[:3, :3].max() <= BLACK and not p.matrix[4].any() for q in self.outline(p)] + out
             self.cache[key] = self.looks(tuple(self.prim(p) for p in out))
         return self.cache[key]
 
@@ -394,11 +391,6 @@ class MapBuilder:
                     k.state = 'intact' + k.state[4:]
             out.append(k)
         return out
-
-    def outline(self, p):
-        """A light line around a black pipe, right under all pipes of its layer. Without it the pipe is lost on a dark floor.
-        The line is half a pixel wide: the shape of the pipe moved to four sides. gather() in render.js looks for the halves."""
-        return [p._replace(x=p.x + x, y=p.y + y, matrix=OUTLINE, layer=p.layer - .0005) for x in (-.5, .5) for y in (-.5, .5)]
 
     @staticmethod
     def inherited(flags, matrix):

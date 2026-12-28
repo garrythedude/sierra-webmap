@@ -86,13 +86,6 @@ export default {
     const wrong = await p.js(`const right = t => /^.obj.(structure.cable|machinery.power.terminal)/.test(t) ? 1 : /^.obj.structure.disposalpipe/.test(t) ? 8 : /\\/(supply|scrubbers)\\b/.test(t) ? 2 : 4, bad = new Set(), seen = new Set(); for (const l of map.levels) for (let i = 0; i < l.atoms.length; i += 6) { const net = l.atoms[i + 5] >> 4, t = map.types[l.atoms[i + 3]]; if (net && !(l.atoms[i + 5] & 8)) { seen.add(net); if (right(t) !== net) bad.add(net + t); } } return seen.size === 4 ? [...bad] : ['groups ' + [...seen]]`);
     check('every pipe is in its row', !wrong.length, wrong.join(' ')); check('and the look of the game is back', await sum() === game);
     await p.click('#dim'); check('the rest of the map gets dark', await p.js('return state.dim') && await sum() !== game); await p.click('#dim'); check('and light again', await sum() === game);
-    const black = await p.js("let all = 0, lined = 0; for (const l of map.levels) for (let i = 0; i < l.atoms.length; i += 6) if (/pipe.(simple|manifold).visible.black$/.test(map.types[l.atoms[i + 3]]) && !(l.atoms[i + 5] & 3)) { all++; if (l.whole.has(i)) lined++; } return [all, lined]");
-    check('black pipes have a line around them', black[0] > 20 && black[0] === black[1], black);
-    // chunks with the line have double resolution, so half a pixel is one there
-    const wide = await p.js(`document.querySelector('[data-all="2"]').click(); do draw(); while (!canvas.dataset.idle); const out = {}; for (const c of level.chunks.values()) if (c.tex && c.version === version && c.fine === 2) {
-      const n = c.side, b = new Uint8Array(n * n * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, glx.chunkFbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, c.tex, 0); gl.readPixels(0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, b); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      let k = 0; for (let i = 0; i < n * n; i++) if (b[i * 4] === 204 && b[i * 4 + 1] === 209 && b[i * 4 + 2] === 219) k++; else if (k) { out[k] = (out[k] || 0) + 1; k = 0; } } return out`);
-    check('the line is half a pixel wide', wide[1] > 100 && wide[1] > 20 * (wide[2] || 0), JSON.stringify(wide)); await p.click('[data-all="1"]'); check('and it is gone in the look of the game', await sum() === game);
     await p.click('#light'); check('the light turns off', await sum() !== game); await p.click('#light'); check('and on again', await sum() === game); await p.close();
   },
   async 'a reload brings back the usual look'({ open, check }) {
@@ -151,7 +144,7 @@ export default {
         b.forEach(c => { c.list = c.list.filter(k => !(level.atoms[k + 5] & 4)); }); const light = look(); b.forEach((c, k) => { c.list = lists[k]; }); version++;
         // bare: nothing but open space, a copy with colours is a thing of the decks below
         let traces = 0; const bare = new Set([...level.area].filter(([key, n]) => map.text[n].trim() === 'Space' && (level.tiles.get(key) || [0]).every(k => /open.space$|openspace.(multiplier|mimic)$/.test(map.types[level.atoms[k + 3]]) && !(/mimic$/.test(map.types[level.atoms[k + 3]]) && map.looks[level.atoms[k + 2]].some(q => map.colors[map.prims[q * 7 + 4]][0])))).map(([key]) => key)); do draw(); while (!canvas.dataset.idle);
-        for (const c of b) { if (!c.tex) continue; const n = c.side, k = n / CHUNK, d = new Uint8Array(n * n * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, glx.chunkFbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, c.tex, 0); gl.readPixels(0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        for (const c of b) { if (!c.tex) continue; const n = c.n * TILE, k = TILE, d = new Uint8Array(n * n * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, glx.chunkFbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, c.tex, 0); gl.readPixels(0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
           for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const q = (y * n + x) * 4; if (d[q + 3] && d[q + 3] < 255 && !(d[q] | d[q + 1] | d[q + 2]) && bare.has((c.oy + Math.floor(y / k) + level.box[1]) * 1000 + c.ox + Math.floor(x / k) + level.box[0])) traces++; } }
         decks.push({ deck: i + 1, bare: bare.size, traces, rooms, dim, out: [...out].slice(0, 4), shade: other(ship, light) }); } return decks`);
     check('the space around the ship is even', r.every(d => !d.out.length && d.bare > 100 && !d.traces), JSON.stringify(r)); check('in the walk it is as in the game', r.every(d => d.dim > 1000), JSON.stringify(r)); check('the decks below stay dimmed', r.every(d => d.shade > 1000), JSON.stringify(r)); await p.shot('space'); await p.close();
@@ -276,7 +269,7 @@ export default {
     await p.click('#walk'); await p.until('walking', 'walking'); await p.idle(); const walk = await look(); await lose(); check('and in the walk', await look() === walk && await p.js('return !!walking')); await p.close();
   },
   async 'a phone keeps less in the video memory'({ open, check }) {
-    const kept = async options => { const p = await loaded(open, '#sierra/2', options), r = await p.js(`state.light = false; for (const i of [0, 2, 1]) { openLevel(i, true); do draw(); while (!canvas.dataset.idle); } return [[...live].reduce((n, b) => n + b.fine ** 2, 0), level.chunks.size, [...level.chunks.values()].filter(b => b.version === version).length]`); await p.close(); return r; };
+    const kept = async options => { const p = await loaded(open, '#sierra/2', options), r = await p.js(`state.light = false; for (const i of [0, 2, 1]) { openLevel(i, true); do draw(); while (!canvas.dataset.idle); } return [live.size, level.chunks.size, [...level.chunks.values()].filter(b => b.version === version).length]`); await p.close(); return r; };
     const phone = await kept({ width: 390, height: 844, phone: true }), wide = await kept(); check('about one deck on a phone', phone[0] <= Math.max(80, phone[1]), phone); check('more on a computer', wide[0] > 150 && wide[0] <= 220, wide);
     check('the shown deck stays whole', phone[1] > 50 && phone[2] === phone[1] && wide[2] === wide[1], [phone, wide]);
   },

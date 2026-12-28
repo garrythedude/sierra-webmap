@@ -110,8 +110,7 @@ function drawLevel(l, x, y, scale, W, H) {
   }
   const moving = visible.filter(v => v.b.version === version && v.b.anims.length);
   for (const v of moving) if (v.b.frames !== framesOf(v.b)) drawChunk(v.b, map, l, state);
-  let kept = 0; for (const b of live) kept += b.fine ** 2;      // a chunk of double resolution takes as much as four
-  for (const b of live) { if (kept <= CACHE) break; if (visible.some(v => v.b === b)) continue; dropChunk(b); live.delete(b); kept -= b.fine ** 2; }
+  for (const b of live) { if (live.size <= CACHE) break; if (visible.some(v => v.b === b)) continue; dropChunk(b); live.delete(b); }
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
   return { visible, missing, moving: moving.length };
 }
