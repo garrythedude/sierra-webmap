@@ -15,6 +15,7 @@ import math
 import os
 import re
 import sys
+import time
 
 import numpy as np
 from PIL import Image
@@ -552,7 +553,7 @@ def sky_picture(dump, atlas, z):
     return im.convert('RGB')
 
 
-def write_walker(dump, atlas, site):
+def write_walker(dump, atlas, site, build):
     """The crew member of the walking view, seen from four sides: south, north, east, west"""
     b, looks = MapBuilder(dump, atlas), []
     for d in (2, 1, 4, 8):
@@ -562,7 +563,7 @@ def write_walker(dump, atlas, site):
         looks.append([b.prim(p) for p in out if p.plane == a.plane])
     data = {k: v for k, v in b.data([]).items() if k in ('colors', 'xf', 'order', 'prims')}
     with open(os.path.join(site, 'walker.js'), 'w', newline='\n') as f:
-        f.write('WEBMAP.walker(' + json.dumps(dict(data, looks=looks), separators=(',', ':')) + ');\n')
+        f.write('WEBMAP.walker(' + json.dumps(dict(data, build=build, looks=looks), separators=(',', ':')) + ');\n')
 
 
 SIERRA_DECKS = ((5, 'First Deck'), (4, 'Second Deck'), (3, 'Third Deck'), (2, 'Fourth Deck'))
@@ -584,10 +585,11 @@ def main(root, site, runs):
     root = root.replace('\\', '/').rstrip('/') + '/'
     os.makedirs(os.path.join(site, 'maps'), exist_ok=True)
     atlas, index, where, notes, sky = Atlas(root), [], {}, collections.Counter(), None
+    build = '%x' % int(time.time())     # goes into every file with numbers of sprites, the page does not mix two builds
 
     def save(mid, name, group, levels, builder, **extra):
         where[mid] = [dict(z=l.pop('z'), ox=l['ox'], oy=l['oy']) for l in levels]
-        text = 'WEBMAP.map(' + json.dumps(mid) + ',' + json.dumps(builder.data(levels), separators=(',', ':'), ensure_ascii=False) + ');\n'
+        text = 'WEBMAP.map(' + json.dumps(mid) + ',' + json.dumps(dict(builder.data(levels), build=build), separators=(',', ':'), ensure_ascii=False) + ');\n'
         with open(os.path.join(site, 'maps', mid + '.js'), 'w', encoding='utf-8', newline='\n') as f:
             f.write(text)
         start = 1 if mid == 'sierra' else max(range(len(levels)), key=lambda i: len(levels[i]['atoms']))
@@ -607,7 +609,7 @@ def main(root, site, runs):
         if sky is None:
             sky = sky_picture(d, Atlas(root), min(d.space)) if d.space else None
         if d.walker in d.looks:
-            write_walker(d, atlas, site)
+            write_walker(d, atlas, site, build)
         for m in LOADED.finditer(d.log):
             name, typ, tall, w, h, files, z0, z1 = m.groups()
             if typ not in pool:
@@ -626,7 +628,7 @@ def main(root, site, runs):
     with open(os.path.join(root, 'where.json'), 'w') as f:      # server coordinates of every level, for client_compare
         json.dump(where, f)
     im, rects = atlas.pack()
-    meta = dict(w=im.width, h=im.height, rects=[v for r in rects for v in r], anims=[[v for pair in zip(*a) for v in pair] for a in atlas.anims])
+    meta = dict(build=build, w=im.width, h=im.height, rects=[v for r in rects for v in r], anims=[[v for pair in zip(*a) for v in pair] for a in atlas.anims])
     data = picture(im)
     with open(os.path.join(site, 'atlas.js'), 'w', newline='\n') as f:
         f.write('WEBMAP.atlas(' + json.dumps(meta, separators=(',', ':')) + ',"' + data + '");\n')
@@ -634,7 +636,7 @@ def main(root, site, runs):
         with open(os.path.join(site, 'sky.js'), 'w', newline='\n') as f:
             f.write('WEBMAP.sky("' + picture(sky) + '");\n')
     with open(os.path.join(site, 'maps.js'), 'w', encoding='utf-8', newline='\n') as f:
-        f.write('WEBMAP.index(' + json.dumps(index, ensure_ascii=False, indent=1) + ');\n')
+        f.write('WEBMAP.index(' + json.dumps(index, ensure_ascii=False, indent=1) + ',' + json.dumps(build) + ');\n')
     if os.path.exists(os.path.join(root, 'commit.json')):
         with open(os.path.join(root, 'commit.json')) as f, open(os.path.join(site, 'about.js'), 'w', newline='\n') as g:
             g.write('WEBMAP.about(' + json.dumps(json.load(f)) + ');\n')

@@ -9,15 +9,17 @@ import { pathToFileURL } from 'node:url';
 
 export const wait = ms => new Promise(r => setTimeout(r, ms));
 
+/** `replaced` of the result: contents that the server gives instead of a file, by its path. */
 export async function launch(site) {
   const edge = [process.env.BROWSER_BIN, 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(p => p && existsSync(p));
   if (!edge) throw new Error('Set BROWSER_BIN to the path of Chrome, Chromium or Edge');
 
   const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css' };
+  const replaced = new Map();
   const server = createServer((q, s) => {
-    const f = join(site, normalize(decodeURIComponent(q.url.split(/[?#]/)[0])).replace(/^[/\\]+$/, 'index.html'));
+    const path = decodeURIComponent(q.url.split(/[?#]/)[0]).slice(1) || 'index.html', f = join(site, normalize('/' + path));
     if (!existsSync(f)) { s.writeHead(404); return s.end(); }
-    s.writeHead(200, { 'Content-Type': types[extname(f)] || 'application/octet-stream' }); s.end(readFileSync(f));
+    s.writeHead(200, { 'Content-Type': types[extname(f)] || 'application/octet-stream', 'Cache-Control': 'max-age=600' }); s.end(replaced.get(path) ?? readFileSync(f));      // GitHub Pages lets keep everything for as long
   }).listen(0, '127.0.0.1');
   await new Promise(r => server.once('listening', r));
   const home = `http://127.0.0.1:${server.address().port}/`;
@@ -69,5 +71,5 @@ export async function launch(site) {
     call('Browser.close').catch(() => {}); await Promise.race([gone, new Promise(r => setTimeout(r, 5000).unref())]); browser.kill(); server.close();     // a killed browser leaves its profile behind
     try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch { /* the browser still holds its files */ }
   }
-  return { open, close };
+  return { open, close, replaced };
 }

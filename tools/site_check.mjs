@@ -40,7 +40,7 @@ const started = Date.now();
 try {
   for (const [name, run] of chosen) {
     const t = Date.now(); console.log(name);
-    try { await run({ open, check, wait, site }); } catch (e) { check(name, false, e.stack); }
+    try { await run({ open, check, wait, site, replaced: browser.replaced }); } catch (e) { check(name, false, e.stack); }
     console.log(`  ${((Date.now() - t) / 1000).toFixed(1)} s`);
   }
 } finally {

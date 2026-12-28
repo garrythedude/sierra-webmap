@@ -38,24 +38,35 @@ def main(built, new):
     os.makedirs(os.path.join(new, 'maps'))
     for f in pages:
         shutil.copy(os.path.join(update.PAGES, f), os.path.join(new, f))
-        with open(os.path.join(new, f), 'rb') as ours, open(os.path.join(built, f), 'rb') as theirs:
-            if ours.read() != theirs.read():
-                sys.exit(f'{f} of the build is not the one from pages/')
     about = take(built, new, 'about.js', 'about', 1)[0]
-    if not re.fullmatch('[0-9a-f]{40}', about['commit']):       # it is a part of a link
-        sys.exit(f'about.js has a wrong commit: {about["commit"]!r}')
-    take(built, new, 'walker.js', 'walker', 1)
+    for key, good in (('commit', '[0-9a-f]{40}'), ('site', '([0-9a-f]{40})?'), ('run', '[0-9]*')):      # the commits are parts of links
+        if not re.fullmatch(good, about[key]):
+            sys.exit(f'about.js has a wrong {key}: {about[key]!r}')
+    index, build = take(built, new, 'maps.js', 'index', 2)
+    if not re.fullmatch('[0-9a-f]+', build):       # it is a part of a path
+        sys.exit(f'maps.js has a wrong build: {build!r}')
+    parts = {'walker.js': take(built, new, 'walker.js', 'walker', 1)[0]}
     for name, call, count in (('atlas.js', 'atlas', 2), ('sky.js', 'sky', 1)):
-        url = take(built, new, name, call, count)[-1]
+        *meta, url = take(built, new, name, call, count)
+        if meta:
+            parts[name] = meta[0]
         if not isinstance(url, str) or not PICTURE.fullmatch(url):
             sys.exit(f'{name} has no WebP picture in it')
-    index = take(built, new, 'maps.js', 'index', 1)[0]
     for m in index:
         if not re.fullmatch('[a-z0-9_]+', m['id']):       # it is a part of a path
             sys.exit(f'maps.js has a map with a wrong id: {m["id"]!r}')
         name = f'maps/{m["id"]}.js'
-        if take(built, new, name, 'map', 2)[0] != m['id']:
+        mid, parts[name] = take(built, new, name, 'map', 2)
+        if mid != m['id']:
             sys.exit(f'{name} is another map')
+    for name, data in parts.items():
+        if data['build'] != build:
+            sys.exit(f'{name} is of another build')
+    update.add_versions(new)
+    for f in pages:
+        with open(os.path.join(new, f), 'rb') as ours, open(os.path.join(built, f), 'rb') as theirs:
+            if ours.read() != theirs.read():
+                sys.exit(f'{f} of the build is not the one from pages/')
     files = lambda site: {os.path.relpath(os.path.join(r, f), site) for r, _, fs in os.walk(site) for f in fs}
     extra = sorted(files(built) - files(new) - {'preview.png'})      # maps from the cache come with an old one, preview.mjs draws it again
     if extra:

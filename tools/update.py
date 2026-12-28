@@ -11,6 +11,7 @@ side by side only while the free memory allows it. Runs on Windows and on Linux.
 """
 import argparse
 import ctypes
+import hashlib
 import json
 import os
 import re
@@ -91,7 +92,7 @@ class Game:
         os.remove(tar)
         commit, date = subprocess.run(['git', 'log', '-1', '--format=%H %cs'], cwd=self.repo, check=True, capture_output=True, text=True).stdout.split()
         with open(os.path.join(self.work, 'commit.json'), 'w') as f:
-            json.dump(dict(commit=commit, date=date, site=os.environ.get('GITHUB_SHA', '')), f)       # the workflow compares both commits
+            json.dump(dict(commit=commit, date=date), f)
         example, config = os.path.join(self.path, 'config', 'example'), os.path.join(self.path, 'config')
         for f in os.listdir(example):
             if not os.path.exists(os.path.join(config, f)):
@@ -268,11 +269,26 @@ def copy_pages(site):
     """The sources of the pages are in pages/, the site folder holds only what this script makes"""
     for f in os.listdir(PAGES):
         shutil.copy(os.path.join(PAGES, f), os.path.join(site, f))
-    path = os.path.join(site, 'about.js')       # with --pages the maps are from an older commit of this repository than the pages
+    path, start, end = os.path.join(site, 'about.js'), 'WEBMAP.about(', ');\n'
     with open(path) as f:
-        about = f.read()
+        about = json.loads(f.read()[len(start):-len(end)])
+    # not in build.py: with --pages the maps are from an older build than the pages. The workflow compares both commits.
+    about.update(site=os.environ.get('GITHUB_SHA', ''), run=os.environ.get('GITHUB_RUN_NUMBER', ''), built=time.strftime('%Y-%m-%d', time.gmtime()))
     with open(path, 'w', newline='\n') as f:
-        f.write(re.sub(r'"site": "\w*"', '"site": "%s"' % os.environ.get('GITHUB_SHA', ''), about))
+        f.write(start + json.dumps(about) + end)
+    add_versions(site)
+
+
+def add_versions(site):
+    """GitHub Pages lets a browser keep every file for 10 minutes. With the hash of a file in its address nothing old gets into a new page."""
+    def version(m):
+        with open(os.path.join(site, m[2]), 'rb') as f:
+            return f'{m[1]}="{m[2]}?v={hashlib.sha256(f.read()).hexdigest()[:10]}"'
+    path = os.path.join(site, 'index.html')
+    with open(path, encoding='utf-8', newline='') as f:
+        page = f.read()
+    with open(path, 'w', encoding='utf-8', newline='') as f:
+        f.write(re.sub(r'\b(src|href)="([\w.]+)"', version, page))
 
 
 def open_work(work):

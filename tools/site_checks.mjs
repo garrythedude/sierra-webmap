@@ -59,7 +59,7 @@ export default {
   async 'menu'({ open, check }) {
     const p = await open('#sierra/2'); await p.until("typeof map !== 'undefined' && map && atlas", 'the map'); await p.idle();
     const shown = () => p.js("return (document.getElementById('panel').offsetWidth > 0) + ' ' + document.getElementById('toggle').getAttribute('aria-expanded')"), place = () => p.at('#toggle').then(String);
-    check('the menu is open at first', await shown() === 'true true'); const at = await place(); await p.shot('menu_open');
+    check('the menu is open at first', await shown() === 'true true'); check('it tells the build of the site', await p.until("/^(Site build \\d+|Local site build) of \\d{4}-\\d\\d-\\d\\d(, commit [0-9a-f]{10})?\\.$/.test(document.getElementById('version').textContent)", 'the build')); const at = await place(); await p.shot('menu_open');
     check('and covers nothing of the map', await p.js("return innerWidth / 2 - state.x * state.zoom >= document.getElementById('panel').offsetWidth"));
     await p.js("document.getElementById('panel').scrollTop = 1e6"); check('the button covers nothing when the menu is scrolled', await p.js("const r = document.getElementById('toggle').getBoundingClientRect(), h = document.querySelector('h1').getBoundingClientRect(); return h.top <= r.top && h.bottom >= r.bottom"));
     await p.click('#toggle'); check('the button closes it', await shown() === 'false false'); check('and stays in its place', await place() === at); await p.shot('menu_closed'); await p.js("document.getElementById('toggle').focus()"); await p.key('Enter'); check('the keyboard opens it', await shown() === 'true true'); await p.close();
@@ -222,7 +222,7 @@ export default {
     await p.js("openMap('verne')"); await p.until("level && state.map === 'verne'", 'another map'); await p.idle(); check('another map ends the walk', await p.js("return !walking && !document.body.classList.contains('walking')")); await p.close();
   },
   async 'walk between decks'({ open, check, site }) {
-    const index = JSON.parse(readFileSync(join(site, 'maps.js'), 'utf8').slice(13, -3));
+    const [index] = JSON.parse('[' + readFileSync(join(site, 'maps.js'), 'utf8').slice(13, -3) + ']');
     for (const m of index.filter(m => m.id === 'sierra' || (m.levels.length > 1 && ['farfleet', 'hand', 'verne'].includes(m.id)))) {
       const p = await loaded(open, '#' + m.id), stairs = await tiles(p, '(i, x, y, w) => w & W_STAIRS && above(i) >= 0'), ladders = await tiles(p, '(i, x, y, w) => w & W_LADDER && above(i) >= 0 && walkAt(map.levels[above(i)], x, y) & W_LADDER');
       let up = 0, down = 0;
@@ -260,6 +260,22 @@ export default {
     const p = await loaded(open, '#sierra/2'); await p.js("openMap('verne'); openMap('hand'); openMap('verne')"); await p.until("level && maps.has('hand')", 'both maps'); await p.idle();
     check('a map is asked for once', await p.js("return document.querySelectorAll('script[src*=verne]').length") === 1); check('the shown map is the kept one', await p.js("return state.map === 'verne' && map === maps.get('verne')"));
     await p.js('window.shown = level.lightTex'); await p.click('#lamps'); check('the switch of the lamps works on it', await p.js('return level.lightTex !== shown')); await p.close();
+  },
+  async 'the site is updated while it is open'({ open, check, site, replaced, wait }) {
+    const read = f => readFileSync(join(site, f), 'utf8'), [, old] = JSON.parse('[' + read('maps.js').slice(13, -3) + ']');
+    const update = (...files) => { for (const f of files) replaced.set(f, f === 'index.html' ? read(f).replace(/\?v=\w+/g, '?v=new') : read(f).replaceAll(`"${old}"`, '"new"')); };
+    const address = p => p.js('return location.hash'), text = p => p.js("return document.getElementById('message').textContent"), shown = p => p.js('return [build, atlas.meta.build, map.build].join()');
+    try {
+      const p = await loaded(open, '#sierra/2'); check('every file has a version', await p.js("return [...document.querySelectorAll('script[src], link[rel=stylesheet]')].every(e => /\\?v=\\w+$/.test(e.src || e.href))"));
+      // a map comes before the rest of its build: one reload, then a message
+      await p.go('Network.clearBrowserCache'); update('maps/verne.js'); await p.js("window.old = true; openMap('verne')"); await p.until("!window.old && /updated/.test(document.getElementById('message')?.textContent)", 'the message');
+      await p.js('window.old = true'); await wait(1500); check('the page does not reload forever', await p.js('return !!window.old') && /updated/.test(await text(p))); check('wrong pictures are not shown', await p.js('return !level')); check('the address has the new map', /^#verne\//.test(await address(p)), await address(p));
+      update('index.html', 'maps.js', 'atlas.js', 'walker.js'); await reload(p); check('a reload brings the new build', await shown(p) === 'new,new,new', await shown(p)); await p.close();
+      // the whole build is there: the open page takes it by itself
+      replaced.clear(); const q = await open('#sierra/2'); await q.go('Network.clearBrowserCache'); await reload(q); check('the old build again', await shown(q) === [old, old, old].join(), await shown(q));
+      update('index.html', 'maps.js', 'atlas.js', 'walker.js', 'maps/hand.js', 'maps/sierra.js'); await q.js("window.old = true; openMap('hand')"); await q.until("!window.old && typeof map !== 'undefined' && map && atlas", 'the new build'); await q.idle();
+      check('the page goes over to the new build', await shown(q) === 'new,new,new', await shown(q)); check('and to the chosen map', await q.js("return state.map === 'hand'")); await q.go('Network.clearBrowserCache'); await q.close();
+    } finally { replaced.clear(); }
   },
   async 'the browser takes the video memory away'({ open, check }) {
     const p = await loaded(open, '#sierra/2', { at: [90, 108, 1] }), look = () => p.js('do draw(); while (!canvas.dataset.idle); const b = new Uint8Array(600 * 600 * 4); gl.readPixels(500, 100, 600, 600, gl.RGBA, gl.UNSIGNED_BYTE, b); let s = 0; for (let i = 0; i < b.length; i++) s = (s * 31 + b[i]) | 0; return s');

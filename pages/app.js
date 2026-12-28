@@ -11,22 +11,34 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 const state = { map: null, level: 0, x: 0, y: 0, zoom: 1, light: true, lamps: true, dim: false, zones: false, anim: !calm.matches, modes: [0, 1, 1, 1, 1] };
 const maps = new Map(), waiting = new Map(), live = new Set();
-let index = [], map = null, level = null, hover = null, version = 0, frameAsked = false, found = null, skyMoves = true;
+let index = [], build = '', map = null, level = null, hover = null, version = 0, frameAsked = false, found = null, skyMoves = true;
 
 // ---------------------------------------------------------------- Data
 const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 function picture(url, done, failed) { const img = new Image(); img.onload = () => done(img); img.onerror = failed; img.src = url; }
 window.WEBMAP = {
-  index(list) { index = list; start(); },
-  atlas(meta, url) { picture(url, img => { setAtlas(meta, img); ready(); }, () => message('Could not read the pictures of the map (atlas.js).')); },
+  index(list, id) { index = list; build = id; start(); },
+  atlas(meta, url) { if (fits(meta)) picture(url, img => { setAtlas(meta, img); ready(); }, () => message('Could not read the pictures of the map (atlas.js).')); },
   sky(url) { picture(url, img => { setSky(img); redraw(); }); },
-  about(a) { $('about').replaceChildren(', commit ', el('a', { href: `https://github.com/SierraBay/SierraBay12/commit/${a.commit}`, textContent: a.commit.slice(0, 10) }), ` of ${a.date}`); },
-  walker(data) { setWalker(data); },
+  about(a) {
+    const commit = (repo, hash) => [', commit ', el('a', { href: `https://github.com/${repo}/commit/${hash}`, textContent: hash.slice(0, 10) })];
+    $('about').replaceChildren(...commit('SierraBay/SierraBay12', a.commit), ` of ${a.date}`);
+    $('version').replaceChildren(a.run ? `Site build ${a.run}` : 'Local site build', ` of ${a.built}`, ...(a.site ? commit('garrythedude/sierra-webmap', a.site) : []), '.');
+  },
+  walker(data) { if (fits(data)) setWalker(data); },
   map(id, data) {
-    prepare(data); maps.set(id, data);
-    const done = waiting.get(id); waiting.delete(id); if (done) done();
+    const done = waiting.get(id); waiting.delete(id); if (!fits(data)) return;
+    prepare(data); maps.set(id, data); if (done) done();
   },
 };
+/** Maps have only the numbers of sprites in the atlas, so with files of two builds everything gets a wrong picture. They meet when the site is updated while it is open or partly in the cache. */
+function fits(data) {
+  if (data.build === build) return true;
+  let again = true;
+  try { again = sessionStorage.getItem('reloaded') === build; sessionStorage.setItem('reloaded', build); } catch { /* without it the page could reload forever */ }
+  if (again) message('The site has just been updated. Reload the page in a few minutes.'); else { showAddress(); location.reload(); }
+  return false;
+}
 function prepareLook(m) {
   // the palette gets one more row: the flat shade of the deck below for the view without light
   const n = m.colors.length, pal = new Float32Array((n + 1) * 20);
@@ -155,7 +167,7 @@ function placeMarks() {
 const info = id => index.find(m => m.id === (id || state.map));
 function message(text) { $('message').textContent = text; }
 function openMap(id, i = info(id).start) {
-  stopWalk(); state.map = id; map = level = null; hover = found = null; redraw(); message('Loading the map…'); fillMaps(); fillLevels(); fillSearch(); showPlace();
+  stopWalk(); state.map = id; state.level = i; map = level = null; hover = found = null; redraw(); message('Loading the map…'); fillMaps(); fillLevels(); fillSearch(); showPlace();
   const show = () => {
     if (state.map !== id) return;
     map = maps.get(id); openLevel(i, true); fillSearch(); ready();
@@ -163,7 +175,7 @@ function openMap(id, i = info(id).start) {
   if (maps.has(id)) return show();
   const asked = waiting.has(id); waiting.set(id, show); if (asked) return;
   const s = document.createElement('script');
-  s.src = `maps/${id}.js`; s.onerror = () => { s.remove(); waiting.delete(id); if (state.map === id) message(`Could not load the map: maps/${id}.js`); };
+  s.src = `maps/${id}.js?v=${build}`; s.onerror = () => { s.remove(); waiting.delete(id); if (state.map === id) message(`Could not load the map: maps/${id}.js`); };
   document.head.append(s);
 }
 const panelWidth = () => document.body.classList.contains('closed') || innerWidth < 700 ? 0 : 340;
